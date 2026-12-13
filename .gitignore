@@ -16,6 +16,12 @@ principals.toml
 # Frontend
 **/node_modules
 **/.vite
+/web/dist
+/data
+*.ics
+*.sqlite
+*.sqlite3
+*token*.txt
 
 **/*.snap.new
 

@@ -1,0 +1,19 @@
+# Standalone calendar interface
+
+This project adds a calendar interface to the RustiCal CalDAV server. The web interface lives in `web/` and the server hosts the built files at `/calendar/`. RustiCal remains licensed under the repository's AGPL license.
+
+Build the interface and server with Node.js, npm and Rust installed:
+
+```sh
+cd web
+npm ci
+npm run build
+cd ..
+cargo build --release --locked
+```
+
+Create a RustiCal configuration and user using the upstream [installation guide](docs/installation/index.md). Set the SQLite database path to a private directory outside the repository. Start the server with `target/release/rustical -c /path/to/config.toml serve`, then open `http://127.0.0.1:4000/calendar/` and sign in using a RustiCal app token. The calendar interface uses the same CalDAV account as other clients.
+
+The production server serves the `web/dist` directory from this checkout, so keep the checkout and its built web assets available while the server is running. Rebuild the web interface after changes to its source.
+
+The interface supports viewing events in month, week and day views, editing timed non-recurring events, calendar settings and iCalendar exports. Recurring and all-day events are currently view-only. A production setup for other devices should use HTTPS as described in the RustiCal installation guide.

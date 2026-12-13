@@ -63,7 +63,7 @@ pub fn make_app<
         .route("/ping", axum::routing::get(async || "Pong!"))
         .nest_service(
             "/calendar",
-            tower_http::services::ServeDir::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../web/dist"))
+            tower_http::services::ServeDir::new(concat!(env!("CARGO_MANIFEST_DIR"), "/web/dist"))
                 .append_index_html_on_directories(true),
         )
         .merge(caldav_router(
