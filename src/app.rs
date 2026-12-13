@@ -61,6 +61,11 @@ pub fn make_app<
     let mut router = Router::new()
         // endpoint to be used by healthcheck to see if rustical is online
         .route("/ping", axum::routing::get(async || "Pong!"))
+        .nest_service(
+            "/calendar",
+            tower_http::services::ServeDir::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../web/dist"))
+                .append_index_html_on_directories(true),
+        )
         .merge(caldav_router(
             "/caldav",
             auth_provider.clone(),

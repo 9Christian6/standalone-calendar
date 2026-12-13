@@ -3646,6 +3646,7 @@ dependencies = [
  "rustical_store",
  "rustical_store_sqlite",
  "serde",
+ "serde_json",
  "similar-asserts",
  "sqlx",
  "tempfile",
