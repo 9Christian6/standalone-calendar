@@ -21,3 +21,51 @@ button:disabled { opacity:.55; cursor:wait}
   #settings .settings-calendar-row input { flex-basis:100%}
 }
 
+:root {
+  --theme-accent: #0077b8;
+  --theme-surface: #fff;
+  --theme-sidebar: #f6f7f8;
+  --theme-text: #222;
+  --theme-muted: #555;
+  --theme-button: #f0f1f2;
+  --theme-border: #d5d9dc;
+  --theme-error: #a22;
+  --fc-border-color: var(--theme-border);
+  --fc-page-bg-color: var(--theme-surface);
+  --fc-neutral-bg-color: var(--theme-sidebar);
+  --fc-today-bg-color: rgba(0, 130, 201, .09);
+  --fc-event-bg-color: var(--theme-accent);
+  --fc-event-border-color: var(--theme-accent);
+  --fc-event-text-color: #fff;
+  color-scheme: light;
+}
+
+:root[data-theme="violet"] { --theme-accent: #7048a5; --fc-today-bg-color: rgba(112, 72, 165, .1); }
+:root[data-theme="forest"] { --theme-accent: #26734d; --fc-today-bg-color: rgba(38, 115, 77, .1); }
+:root[data-theme="dark"] {
+  --theme-accent: #246eb5;
+  --theme-surface: #20262d;
+  --theme-sidebar: #171d23;
+  --theme-text: #f0f3f5;
+  --theme-muted: #bec8d2;
+  --theme-button: #35414c;
+  --theme-border: #53606c;
+  --theme-error: #ffaaa8;
+  --fc-today-bg-color: rgba(106, 175, 240, .13);
+  --fc-neutral-text-color: #bec8d2;
+  color-scheme: dark;
+}
+
+body, dialog { color: var(--theme-text); background: var(--theme-surface); }
+.topbar, .primary { background: var(--theme-accent); color: #fff; }
+aside { background: var(--theme-sidebar); }
+button { background: var(--theme-button); color: var(--theme-text); }
+.settings-link { background: transparent; color: var(--theme-muted); }
+.sidebar-title, #settings section p { color: var(--theme-muted); }
+#status, #editor-error, .actions #delete-event { color: var(--theme-error); }
+input, select, textarea { background: var(--theme-surface); color: var(--theme-text); border-color: var(--theme-border); }
+#settings .settings-heading, #settings section { border-color: var(--theme-border); }
+.fc .fc-button-primary { background: var(--theme-button); color: var(--theme-text); }
+.fc .fc-button-primary:not(:disabled).fc-button-active, .fc .fc-button-primary:hover { background: var(--theme-accent); color: #fff; }
+.fc .fc-col-header-cell-cushion, .fc .fc-daygrid-day-number { color: var(--theme-text); }
+

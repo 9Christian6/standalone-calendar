@@ -14,7 +14,7 @@ const settings = $('#settings')
 const preferencesForm = $('#preferences-form')
 const settingsMessage = $('#settings-message')
 const credentials = JSON.parse(sessionStorage.getItem('calendarCredentials') || 'null')
-const defaultPreferences = { defaultView: 'timeGridWeek', firstDay: 1, hourCycle: '24', weekends: true }
+const defaultPreferences = { theme: 'blue', defaultView: 'timeGridWeek', firstDay: 1, hourCycle: '24', weekends: true }
 let preferences
 try {
   preferences = { ...defaultPreferences, ...JSON.parse(localStorage.getItem('calendarPreferences') || '{}') }
@@ -25,6 +25,8 @@ if (!['timeGridWeek', 'dayGridMonth', 'timeGridDay'].includes(preferences.defaul
 if (![0, 1, 6].includes(preferences.firstDay)) preferences.firstDay = defaultPreferences.firstDay
 if (!['12', '24'].includes(preferences.hourCycle)) preferences.hourCycle = defaultPreferences.hourCycle
 if (typeof preferences.weekends !== 'boolean') preferences.weekends = defaultPreferences.weekends
+if (!['blue', 'violet', 'forest', 'dark'].includes(preferences.theme)) preferences.theme = defaultPreferences.theme
+document.documentElement.dataset.theme = preferences.theme
 let auth = credentials
 let collections = []
 let selectedEvent = null
@@ -205,6 +207,7 @@ function renderSettingsCalendars() {
 }
 
 $('#open-settings').addEventListener('click', () => {
+  preferencesForm.elements.theme.value = preferences.theme
   preferencesForm.elements.defaultView.value = preferences.defaultView
   preferencesForm.elements.firstDay.value = String(preferences.firstDay)
   preferencesForm.elements.hourCycle.value = preferences.hourCycle
@@ -219,8 +222,9 @@ $('#open-settings').addEventListener('click', () => {
 $('#close-settings').addEventListener('click', () => settings.close())
 preferencesForm.addEventListener('submit', event => {
   event.preventDefault()
-  preferences = { defaultView: preferencesForm.elements.defaultView.value, firstDay: Number(preferencesForm.elements.firstDay.value), hourCycle: preferencesForm.elements.hourCycle.value, weekends: preferencesForm.elements.weekends.checked }
+  preferences = { theme: preferencesForm.elements.theme.value, defaultView: preferencesForm.elements.defaultView.value, firstDay: Number(preferencesForm.elements.firstDay.value), hourCycle: preferencesForm.elements.hourCycle.value, weekends: preferencesForm.elements.weekends.checked }
   localStorage.setItem('calendarPreferences', JSON.stringify(preferences))
+  document.documentElement.dataset.theme = preferences.theme
   calendar.setOption('firstDay', preferences.firstDay)
   calendar.setOption('weekends', preferences.weekends)
   calendar.setOption('eventTimeFormat', { hour: 'numeric', minute: '2-digit', hour12: preferences.hourCycle === '12' })
