@@ -17,7 +17,7 @@ const preferencesForm = $('#preferences-form')
 const settingsMessage = $('#settings-message')
 const credentials = JSON.parse(sessionStorage.getItem('calendarCredentials') || 'null')
 const themeDefaults = { blue: '#0077b8', violet: '#7048a5', forest: '#26734d', dark: '#246eb5' }
-const defaultPreferences = { theme: 'blue', defaultView: 'timeGridWeek', firstDay: 1, hourCycle: '24', weekends: true }
+const defaultPreferences = { theme: 'blue', defaultView: 'timeGridWeek', firstDay: 1, hourCycle: '24', weekends: true, eventColors: false }
 let preferences
 try {
   preferences = { ...defaultPreferences, ...JSON.parse(localStorage.getItem('calendarPreferences') || '{}') }
@@ -28,6 +28,7 @@ if (!['timeGridWeek', 'dayGridMonth', 'timeGridDay'].includes(preferences.defaul
 if (![0, 1, 6].includes(preferences.firstDay)) preferences.firstDay = defaultPreferences.firstDay
 if (!['12', '24'].includes(preferences.hourCycle)) preferences.hourCycle = defaultPreferences.hourCycle
 if (typeof preferences.weekends !== 'boolean') preferences.weekends = defaultPreferences.weekends
+if (typeof preferences.eventColors !== 'boolean') preferences.eventColors = defaultPreferences.eventColors
 if (!Object.hasOwn(themeDefaults, preferences.theme)) preferences.theme = defaultPreferences.theme
 const savedColors = preferences.themeColors
 preferences.themeColors = {}
@@ -107,6 +108,23 @@ function toIcalUtc(date) {
   return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')
 }
 
+// Canvas resolves iCalendar color names to opaque RGB values for contrast calculation.
+const colorContext = document.createElement('canvas').getContext('2d')
+function eventColor(component, fallback) {
+  const value = component.getFirstPropertyValue('color') ?? fallback?.getFirstPropertyValue('color')
+  if (!preferences.eventColors || typeof value !== 'string' || !colorContext) return {}
+  const color = value.trim()
+  if (!/^(?:[a-z]+|#[0-9a-f]{6}|#[0-9a-f]{3})$/i.test(color) || !CSS.supports('color', color) || color.toLowerCase() === 'transparent') return {}
+  colorContext.fillStyle = '#000000'
+  colorContext.fillStyle = color
+  const normalized = colorContext.fillStyle
+  if (!/^#[0-9a-f]{6}$/i.test(normalized)) return {}
+  const channels = [1, 3, 5].map(index => parseInt(normalized.slice(index, index + 2), 16) / 255)
+  const linear = channels.map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+  const luminance = linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722
+  return { backgroundColor: normalized, borderColor: normalized, textColor: luminance > 0.179 ? '#000000' : '#ffffff' }
+}
+
 async function getEvents(range, search = false) {
   const events = []
   for (const collection of collections.filter(c => c.enabled)) {
@@ -126,14 +144,14 @@ async function getEvents(range, search = false) {
         const event = new ICAL.Event(masterComponent)
         for (const exception of subevents.filter(value => value.hasProperty('recurrence-id'))) event.relateException(new ICAL.Event(exception))
         const recurring = event.isRecurring()
-        const add = (start, end) => events.push({ title: event.summary || '(No title)', start: start.toJSDate(), end: end.toJSDate(), allDay: start.isDate, editable: !recurring && !start.isDate, extendedProps: { href, etag, data, recurring, collection: collection.href, location: event.location || '', description: event.description || '' } })
+        const add = (start, end, source = masterComponent) => events.push({ ...eventColor(source, masterComponent), title: event.summary || '(No title)', start: start.toJSDate(), end: end.toJSDate(), allDay: start.isDate, editable: !recurring && !start.isDate, extendedProps: { href, etag, data, recurring, collection: collection.href, location: event.location || '', description: event.description || '' } })
         if (recurring && !search) {
           const iterator = event.iterator()
           let occurrence, count = 0
           while ((occurrence = iterator.next()) && count++ < 50000) {
             if (occurrence.toJSDate() >= range.end) break
             const details = event.getOccurrenceDetails(occurrence)
-            if (details.endDate.toJSDate() > range.start) add(details.startDate, details.endDate)
+            if (details.endDate.toJSDate() > range.start) add(details.startDate, details.endDate, details.item.component)
           }
         } else if (event.startDate && event.endDate) add(event.startDate, event.endDate)
       } catch (error) { console.error('Unable to display a calendar event', error) }
@@ -335,6 +353,7 @@ $('#open-settings').addEventListener('click', () => {
   preferencesForm.elements.firstDay.value = String(preferences.firstDay)
   preferencesForm.elements.hourCycle.value = preferences.hourCycle
   preferencesForm.elements.weekends.checked = preferences.weekends
+  preferencesForm.elements.eventColors.checked = preferences.eventColors
   $('#caldav-url').value = `${location.origin}/caldav/principal/${encodeURIComponent(auth.username)}/`
   $('#connection-note').textContent = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
     ? 'For another device, replace the local address with this computer’s network address.' : ''
@@ -372,7 +391,7 @@ $('#reset-theme-color').addEventListener('click', () => {
 })
 preferencesForm.addEventListener('submit', event => {
   event.preventDefault()
-  preferences = { theme: preferencesForm.elements.theme.value, themeColors: { ...draftThemeColors }, defaultView: preferencesForm.elements.defaultView.value, firstDay: Number(preferencesForm.elements.firstDay.value), hourCycle: preferencesForm.elements.hourCycle.value, weekends: preferencesForm.elements.weekends.checked }
+  preferences = { theme: preferencesForm.elements.theme.value, themeColors: { ...draftThemeColors }, defaultView: preferencesForm.elements.defaultView.value, firstDay: Number(preferencesForm.elements.firstDay.value), hourCycle: preferencesForm.elements.hourCycle.value, weekends: preferencesForm.elements.weekends.checked, eventColors: preferencesForm.elements.eventColors.checked }
   localStorage.setItem('calendarPreferences', JSON.stringify(preferences))
   applyTheme(preferences.theme, preferences.themeColors)
   calendar.setOption('firstDay', preferences.firstDay)
@@ -382,6 +401,7 @@ preferencesForm.addEventListener('submit', event => {
   calendar.setOption('eventTimeFormat', { hour: 'numeric', minute: '2-digit', hour12: preferences.hourCycle === '12' })
   calendar.setOption('slotLabelFormat', { hour: 'numeric', minute: '2-digit', hour12: preferences.hourCycle === '12' })
   calendar.changeView(preferences.defaultView)
+  refreshCalendars()
   settingsMessage.textContent = 'Display settings saved in this browser.'
 })
 $('#create-calendar-form').addEventListener('submit', async event => {

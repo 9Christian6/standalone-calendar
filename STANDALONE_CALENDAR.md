@@ -19,3 +19,5 @@ The production server serves the `web/dist` directory from this checkout, so kee
 The interface supports viewing events in month, week and day views, editing timed non-recurring events, calendar settings and iCalendar exports. Recurring and all-day events are currently view-only. A production setup for other devices should use HTTPS as described in the RustiCal installation guide.
 
 The sidebar month preview navigates the main calendar, highlights the focused week and marks days containing events from enabled calendars. Search checks titles, locations and descriptions in enabled calendars; recurring series appear once at their first occurrence. Drag across a timed area to create an event, or drag and resize a timed, non-recurring event to change it. Changes are saved to CalDAV and rejected if another client has changed the event.
+
+Display settings can optionally use iCalendar event `COLOR` properties. Events without a supported color use the theme color.
