@@ -51,7 +51,7 @@ The address above is the desktop's current local address. If it changes, find th
 2. Refresh the desktop calendar and check that the event appears.
 3. Create a second test event on the desktop and check that it appears in the new calendar on the phone. Refresh OneCalendar or allow time for its next sync if necessary.
 
-Choose the new calendar when creating future events that should appear on both devices. Standard CalDAV synchronization propagates edits as well as additions. This installation currently blocks event deletion requests to protect the calendar while OneCalendar synchronization is being checked. A deletion attempt may therefore produce an error in the client.
+Choose the new calendar when creating future events that should appear on both devices. CalDAV synchronization propagates edits and deletions as well as additions. The initial import was handled separately to preserve events from both devices.
 
 ## 5. Recover events from the old phone account
 
