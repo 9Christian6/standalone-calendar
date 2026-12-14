@@ -21,3 +21,14 @@ fn recurring_override_preserves_named_time_zone() {
     assert!(saved.contains("RECURRENCE-ID;TZID=Europe/Berlin:20260102T110000"));
     assert!(saved.contains("DTSTART;TZID=Europe/Berlin:20260102T130000"));
 }
+
+#[test]
+fn recurring_override_preserves_floating_dates_and_edited_summary() {
+    let input = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\nBEGIN:VEVENT\r\nUID:drag-floating\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260101T100000\r\nDTEND:20260101T110000\r\nRRULE:FREQ=DAILY;COUNT=5\r\nSUMMARY:Original\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:drag-floating\r\nDTSTAMP:20260101T000000Z\r\nRECURRENCE-ID:20260102T100000\r\nDTSTART:20260102T120000\r\nDTEND:20260102T130000\r\nSUMMARY:Changed\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    let object =
+        CalendarObject::import(input, None).expect("server accepts detached floating event");
+    let saved = object.get_ics();
+    assert!(saved.contains("RECURRENCE-ID:20260102T100000"), "{saved}");
+    assert!(saved.contains("DTSTART:20260102T120000"), "{saved}");
+    assert!(saved.contains("SUMMARY:Changed"), "{saved}");
+}
