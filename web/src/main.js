@@ -6,6 +6,7 @@ import interactionPlugin from '@fullcalendar/interaction'
 import ICAL from 'ical.js'
 import './style.css'
 import { adjustedEndForStart } from './event-duration.js'
+import { simpleRecurrence } from './recurrence.js'
 
 const $ = selector => document.querySelector(selector)
 const status = $('#status')
@@ -572,6 +573,25 @@ $('#clock-apply').addEventListener('click', () => {
 })
 
 let eventColorChanged = false
+let recurrenceChanged = false
+let originalSeriesStart = null
+let originalSeriesEnd = null
+let seriesHasExceptions = false
+let seriesTimezoneRestricted = false
+let seriesFloating = false
+
+function updateRecurrenceControls() {
+  const value = form.elements.recurrence.value
+  form.elements.repeatInterval.disabled = value === 'none' || value === 'custom'
+  form.elements.repeatCount.disabled = value === 'none' || value === 'custom'
+  $('#recurrence-note').textContent = value === 'custom'
+    ? 'This series has a custom recurrence rule. It will be preserved unless you choose another frequency.'
+    : selectedEvent?.extendedProps.recurring ? 'Changes apply to the entire series.' : ''
+}
+for (const name of ['recurrence', 'repeatInterval', 'repeatCount']) {
+  form.elements[name].addEventListener('change', () => { recurrenceChanged = true; updateRecurrenceControls() })
+}
+
 form.elements.colorEnabled.addEventListener('change', () => {
   eventColorChanged = true
   form.elements.eventColor.disabled = !form.elements.colorEnabled.checked
@@ -582,16 +602,36 @@ function openEditor(event, date = new Date(), selectedEnd = null) {
   selectedEvent = event
   form.reset(); $('#editor-error').textContent = ''
   eventColorChanged = false
+  recurrenceChanged = false
+  originalSeriesStart = null; originalSeriesEnd = null
+  seriesHasExceptions = false; seriesTimezoneRestricted = false; seriesFloating = false
   form.elements.eventColor.value = preferences.themeColors[preferences.theme] || themeDefaults[preferences.theme]
   form.elements.eventColor.disabled = true
   $('#editor-title').textContent = event ? 'Edit event' : 'New event'
   $('#delete-event').hidden = !event
-  if (event?.extendedProps.recurring || event?.allDay) {
-    status.textContent = 'Recurring and all-day events can be viewed here. Edit them in a CalDAV client to preserve their details.'
+  if (event?.allDay) {
+    status.textContent = 'All-day events can be viewed here. Edit them in a CalDAV client to preserve their details.'
     return
   }
-  const start = event?.start || date
-  const end = event?.end || selectedEnd || new Date(start.getTime() + 3600000)
+  let start = event?.start || date
+  let end = event?.end || selectedEnd || new Date(start.getTime() + 3600000)
+  if (event?.extendedProps.recurring) {
+    const doc = new ICAL.Component(ICAL.parse(event.extendedProps.data))
+    const master = doc.getAllSubcomponents('vevent').find(item => !item.hasProperty('recurrence-id'))
+    const series = new ICAL.Event(master)
+    start = series.startDate.toJSDate(); end = series.endDate.toJSDate()
+    originalSeriesStart = start.getTime(); originalSeriesEnd = end.getTime()
+    seriesHasExceptions = doc.getAllSubcomponents('vevent').length > 1 || master.hasProperty('exdate') || master.hasProperty('rdate') || master.getAllProperties('rrule').length !== 1
+    const dtstart = master.getFirstProperty('dtstart')
+    seriesTimezoneRestricted = Boolean(dtstart.getParameter('tzid'))
+    seriesFloating = series.startDate.zone.tzid !== 'UTC' && !seriesTimezoneRestricted
+    const rule = master.getFirstPropertyValue('rrule')?.toString() || ''
+    const parsed = simpleRecurrence(rule)
+    form.elements.recurrence.value = parsed ? parsed.frequency : 'custom'
+    if (parsed) { form.elements.repeatInterval.value = parsed.interval; form.elements.repeatCount.value = parsed.count }
+    $('#editor-title').textContent = 'Edit event series'
+  }
+  updateRecurrenceControls()
   form.elements.startDate.value = displayDateTime(start).slice(0, 10)
   form.elements.startTime.value = displayDateTime(start).slice(11)
   form.elements.endDate.value = displayDateTime(end).slice(0, 10)
@@ -620,6 +660,13 @@ form.addEventListener('submit', async event => {
   const start = eventDateTime('start'), end = eventDateTime('end')
   if (!start || !end) { $('#editor-error').textContent = 'Enter a valid date and time as DD.MM.YYYY HH:MM.'; return }
   if (end <= start) { $('#editor-error').textContent = 'The end must be after the start.'; return }
+  const seriesDatesChanged = originalSeriesStart !== null && (start.getTime() !== originalSeriesStart || end.getTime() !== originalSeriesEnd)
+  if (seriesHasExceptions && (seriesDatesChanged || recurrenceChanged)) {
+    $('#editor-error').textContent = 'This series has exceptions or additional recurrence dates. Edit its schedule in a CalDAV client to preserve them.'; return
+  }
+  if (seriesTimezoneRestricted && seriesDatesChanged) {
+    $('#editor-error').textContent = 'Edit the schedule of this time-zone-based series in a CalDAV client to preserve its time zone.'; return
+  }
   try {
     const doc = selectedEvent ? new ICAL.Component(ICAL.parse(selectedEvent.extendedProps.data)) : new ICAL.Component(['vcalendar', [], []])
     let item = doc.getFirstSubcomponent('vevent')
@@ -638,8 +685,23 @@ form.addEventListener('submit', async event => {
       if (form.elements.colorEnabled.checked) item.updatePropertyWithValue('color', form.elements.eventColor.value)
       else item.removeAllProperties('color')
     }
-    item.removeAllProperties('duration')
-    item.updatePropertyWithValue('dtstart', ICAL.Time.fromJSDate(start, true)); item.updatePropertyWithValue('dtend', ICAL.Time.fromJSDate(end, true))
+    if (originalSeriesStart === null || seriesDatesChanged) {
+      item.removeAllProperties('duration')
+      const floating = seriesFloating || (!selectedEvent && form.elements.recurrence.value !== 'none')
+      item.updatePropertyWithValue('dtstart', ICAL.Time.fromJSDate(start, !floating)); item.updatePropertyWithValue('dtend', ICAL.Time.fromJSDate(end, !floating))
+    }
+    if (recurrenceChanged && form.elements.recurrence.value !== 'custom') {
+      item.removeAllProperties('rrule')
+      const frequency = form.elements.recurrence.value
+      if (frequency !== 'none') {
+        const interval = Number(form.elements.repeatInterval.value)
+        const count = form.elements.repeatCount.value ? Number(form.elements.repeatCount.value) : null
+        if (!Number.isInteger(interval) || interval < 1 || interval > 999 || (count !== null && (!Number.isInteger(count) || count < 1 || count > 99999))) throw new Error('Enter a valid recurrence interval and occurrence count')
+        const rule = { freq: frequency, interval }
+        if (count !== null) rule.count = count
+        item.addPropertyWithValue('rrule', new ICAL.Recur(rule))
+      }
+    }
     const href = selectedEvent?.extendedProps.href || `${form.elements.calendar.value.replace(/\/?$/, '/')}${newId()}.ics`
     const condition = selectedEvent ? { 'If-Match': selectedEvent.extendedProps.etag } : { 'If-None-Match': '*' }
     await request(href, { method: 'PUT', headers: { 'Content-Type': 'text/calendar; charset=utf-8', ...condition }, body: doc.toString() })
@@ -650,7 +712,10 @@ const deleteDialog = $('#delete-dialog')
 const deleteConfirm = $('#delete-confirm')
 const deleteCancel = $('#delete-cancel')
 $('#delete-event').addEventListener('click', () => {
-  if (selectedEvent) deleteDialog.showModal()
+  if (selectedEvent) {
+    $('#delete-question').textContent = selectedEvent.extendedProps.recurring ? 'Delete the entire event series and all its occurrences?' : 'Are you sure you want to delete this event?'
+    deleteDialog.showModal()
+  }
 })
 deleteCancel.addEventListener('click', () => deleteDialog.close())
 deleteDialog.addEventListener('cancel', event => { if (deleteConfirm.disabled) event.preventDefault() })
