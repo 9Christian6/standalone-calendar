@@ -77,7 +77,39 @@ input, select, textarea { background: var(--theme-surface); color: var(--theme-t
 
 .date-time-control { display: flex; gap: 8px; align-items: center; }
 .date-time-control input[type="text"] { flex: 1; min-width: 0; }
-.date-time-control input[type="datetime-local"] { flex: 0 0 42px; width: 42px; padding: 8px; }
-.date-time-control input[type="datetime-local"]::-webkit-datetime-edit { display: none; }
-.date-time-control input[type="datetime-local"]::-webkit-calendar-picker-indicator { margin: 0; cursor: pointer; }
+.date-time-control input[type="date"] { flex: 0 0 42px; width: 42px; padding: 8px; }
+.date-time-control input[type="date"]::-webkit-datetime-edit { display: none; }
+.date-time-control input[type="date"]::-webkit-calendar-picker-indicator { margin: 0; cursor: pointer; }
 
+
+#month-preview { margin-top: 24px; font-size: .75rem; }
+#month-preview .fc-toolbar-title { font-size: .85rem; }
+#month-preview .fc-button { padding: .2em .45em; }
+#month-preview .fc-daygrid-day-number { padding: 3px; }
+#month-preview .fc-daygrid-day-frame { min-height: 0; cursor: pointer; }
+#month-preview .fc-daygrid-day-events { display: none; }
+#search-form { margin-top: 22px; }
+#search-form label { display: block; font-size: .85rem; font-weight: 700; margin-bottom: 8px; }
+.search-controls { display: flex; gap: 4px; }
+.search-controls input { min-width: 0; }
+.search-controls button { padding: 7px; }
+#search-results { font-size: .8rem; max-height: 220px; overflow: auto; }
+#search-results button { display: block; width: 100%; text-align: left; margin-top: 4px; overflow-wrap: anywhere; }
+
+#month-preview .preview-focused-week { background: color-mix(in srgb, var(--theme-accent) 20%, var(--theme-surface)); }
+#month-preview .preview-has-event .fc-daygrid-day-frame::after { content: ''; display: block; width: 5px; height: 5px; margin: 0 auto 2px; border-radius: 50%; background: var(--theme-accent); }
+
+#clock-dialog { width: min(340px, 95vw); }
+.clock-time { display: flex; justify-content: center; align-items: center; font-size: 2rem; font-weight: 700; }
+.clock-time button { font-size: inherit; font-weight: inherit; padding: 4px 10px; }
+.clock-time .clock-active { color: var(--theme-accent); }
+#clock-instructions { text-align: center; font-size: .85rem; color: var(--theme-muted); }
+.clock-face { position: relative; width: min(260px, 75vw); aspect-ratio: 1; margin: 0 auto 16px; border-radius: 50%; background: var(--theme-sidebar); }
+.clock-number { position: absolute; transform: translate(-50%, -50%); width: 36px; height: 36px; padding: 0; border-radius: 50%; background: transparent; font-size: .85rem; }
+.clock-number.clock-selected { background: var(--theme-accent); color: var(--theme-on-accent); }
+.clock-exact-minute { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.clock-exact-minute input { width: 75px; }
+
+.event-date-time { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.open-clock { flex: 0 0 42px; padding: 7px; font-size: 1.25rem; }
+@media (max-width: 400px) { .event-date-time { grid-template-columns: 1fr; } }

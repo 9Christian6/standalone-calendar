@@ -5,6 +5,7 @@ import timeGridPlugin from '@fullcalendar/timegrid'
 import interactionPlugin from '@fullcalendar/interaction'
 import ICAL from 'ical.js'
 import './style.css'
+import { adjustedEndForStart } from './event-duration.js'
 
 const $ = selector => document.querySelector(selector)
 const status = $('#status')
@@ -93,7 +94,7 @@ async function loadCalendars() {
     const label = document.createElement('label')
     const checkbox = document.createElement('input')
     checkbox.type = 'checkbox'; checkbox.checked = collection.enabled
-    checkbox.addEventListener('change', () => { collection.enabled = checkbox.checked; calendar.refetchEvents() })
+    checkbox.addEventListener('change', () => { collection.enabled = checkbox.checked; refreshCalendars() })
     label.append(checkbox, document.createTextNode(collection.name))
     list.append(label)
     form.elements.calendar.add(new Option(collection.name, collection.href))
@@ -106,10 +107,10 @@ function toIcalUtc(date) {
   return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')
 }
 
-async function getEvents(range) {
+async function getEvents(range, search = false) {
   const events = []
   for (const collection of collections.filter(c => c.enabled)) {
-    const query = `<?xml version="1.0"?><c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><d:getetag/><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range start="${toIcalUtc(range.start)}" end="${toIcalUtc(range.end)}"/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>`
+    const query = `<?xml version="1.0"?><c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><d:getetag/><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT">${range ? `<c:time-range start="${toIcalUtc(range.start)}" end="${toIcalUtc(range.end)}"/>` : ''}</c:comp-filter></c:comp-filter></c:filter></c:calendar-query>`
     const response = await request(collection.href, { method: 'REPORT', headers: { Depth: '1', 'Content-Type': 'application/xml' }, body: query })
     const xml = new DOMParser().parseFromString(await response.text(), 'application/xml')
     for (const item of elements(xml, dav, 'response')) {
@@ -125,8 +126,8 @@ async function getEvents(range) {
         const event = new ICAL.Event(masterComponent)
         for (const exception of subevents.filter(value => value.hasProperty('recurrence-id'))) event.relateException(new ICAL.Event(exception))
         const recurring = event.isRecurring()
-        const add = (start, end) => events.push({ title: event.summary || '(No title)', start: start.toJSDate(), end: end.toJSDate(), allDay: start.isDate, extendedProps: { href, etag, data, recurring, collection: collection.href } })
-        if (recurring) {
+        const add = (start, end) => events.push({ title: event.summary || '(No title)', start: start.toJSDate(), end: end.toJSDate(), allDay: start.isDate, editable: !recurring && !start.isDate, extendedProps: { href, etag, data, recurring, collection: collection.href, location: event.location || '', description: event.description || '' } })
+        if (recurring && !search) {
           const iterator = event.iterator()
           let occurrence, count = 0
           while ((occurrence = iterator.next()) && count++ < 50000) {
@@ -141,18 +142,113 @@ async function getEvents(range) {
   return events
 }
 
+let monthPreview
 const calendar = new Calendar($('#calendar'), {
   plugins: [dayGridPlugin, timeGridPlugin, interactionPlugin], initialView: preferences.defaultView, firstDay: preferences.firstDay,
   locale: enGbLocale,
   weekends: preferences.weekends, eventTimeFormat: { hour: 'numeric', minute: '2-digit', hour12: preferences.hourCycle === '12' },
   slotLabelFormat: { hour: 'numeric', minute: '2-digit', hour12: preferences.hourCycle === '12' },
-  height: '100%', nowIndicator: true, selectable: true,
+  height: '100%', nowIndicator: true, selectable: true, editable: true,
+  selectAllow: info => !info.allDay,
+  eventAllow: (dropInfo, event) => !dropInfo.allDay && !event.extendedProps.recurring && !event.allDay,
+  dateClick: info => { if (info.allDay) openEditor(null, info.date) },
+  select: info => { openEditor(null, info.start, info.end); calendar.unselect() },
+  eventDrop: saveEventDates, eventResize: saveEventDates,
+  datesSet: info => {
+    if (monthPreview) {
+      monthPreview.gotoDate(info.view.calendar.getDate())
+      updateMonthPreview()
+    }
+  },
   headerToolbar: { left: 'prev,next today', center: 'title', right: 'dayGridMonth,timeGridWeek,timeGridDay' },
   events: (range, success, failure) => getEvents(range).then(success).catch(error => { status.textContent = error.message; failure(error) }),
-  dateClick: info => openEditor(null, info.date),
   eventClick: info => openEditor(info.event)
 })
 calendar.render()
+monthPreview = new Calendar($('#month-preview'), {
+  plugins: [dayGridPlugin, interactionPlugin], initialView: 'dayGridMonth', locale: enGbLocale,
+  firstDay: preferences.firstDay, height: 'auto', fixedWeekCount: false,
+  headerToolbar: { left: 'prev', center: 'title', right: 'next' },
+  dateClick: info => calendar.gotoDate(info.date),
+  events: (range, success, failure) => getEvents(range).then(success).catch(failure),
+  eventDisplay: 'none',
+  eventsSet: () => queueMicrotask(updateMonthPreview),
+  datesSet: () => queueMicrotask(updateMonthPreview)
+})
+monthPreview.render()
+
+function refreshCalendars() {
+  calendar.refetchEvents()
+  if (monthPreview) monthPreview.refetchEvents()
+}
+
+function updateMonthPreview() {
+  if (!monthPreview) return
+  const focus = calendar.getDate()
+  const weekStart = new Date(focus.getFullYear(), focus.getMonth(), focus.getDate())
+  weekStart.setDate(weekStart.getDate() - (weekStart.getDay() - preferences.firstDay + 7) % 7)
+  const weekEnd = new Date(weekStart)
+  weekEnd.setDate(weekEnd.getDate() + 7)
+  const events = monthPreview.getEvents()
+  for (const cell of document.querySelectorAll('#month-preview .fc-daygrid-day[data-date]')) {
+    const [year, month, day] = cell.dataset.date.split('-').map(Number)
+    const date = new Date(year, month - 1, day)
+    const nextDay = new Date(year, month - 1, day + 1)
+    cell.classList.toggle('preview-focused-week', date >= weekStart && date < weekEnd)
+    const hasEvent = events.some(event => {
+      if (event.allDay) {
+        const dayKey = cell.dataset.date
+        return event.startStr.slice(0, 10) <= dayKey && (event.endStr ? event.endStr.slice(0, 10) > dayKey : event.startStr.slice(0, 10) === dayKey)
+      }
+      return event.start < nextDay && (event.end || event.start) > date
+    })
+    cell.classList.toggle('preview-has-event', hasEvent)
+    cell.title = hasEvent ? 'Events on this day' : ''
+  }
+}
+
+$('#search-form').addEventListener('submit', async event => {
+  event.preventDefault()
+  const query = $('#search-query').value.trim().toLocaleLowerCase()
+  if (!query) return
+  const results = $('#search-results')
+  results.textContent = 'Searching…'
+  try {
+    const events = await getEvents(null, true)
+    const matches = events.filter(item => [item.title, item.extendedProps.location, item.extendedProps.description].some(value => value.toLocaleLowerCase().includes(query)))
+    results.replaceChildren()
+    if (!matches.length) results.textContent = 'No events found.'
+    for (const item of matches) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.textContent = `${item.title} — ${displayDateTime(item.start)}${item.extendedProps.recurring ? ' (recurring)' : ''}`
+      button.addEventListener('click', () => calendar.gotoDate(item.start))
+      results.append(button)
+    }
+  } catch (error) { results.textContent = `Search failed: ${error.message}` }
+})
+
+async function saveEventDates(info) {
+  try {
+    const event = info.event
+    if (!event.extendedProps.etag) throw new Error('The server did not provide an event version')
+    const doc = new ICAL.Component(ICAL.parse(event.extendedProps.data))
+    const item = doc.getFirstSubcomponent('vevent')
+    const sequence = item.getFirstPropertyValue('sequence')
+    item.updatePropertyWithValue('sequence', Number.isInteger(sequence) && sequence >= 0 ? sequence + 1 : 1)
+    item.updatePropertyWithValue('dtstamp', ICAL.Time.fromJSDate(new Date(), true))
+    item.updatePropertyWithValue('last-modified', ICAL.Time.fromJSDate(new Date(), true))
+    item.removeAllProperties('duration')
+    item.updatePropertyWithValue('dtstart', ICAL.Time.fromJSDate(event.start, true))
+    item.updatePropertyWithValue('dtend', ICAL.Time.fromJSDate(event.end, true))
+    await request(event.extendedProps.href, { method: 'PUT', headers: { 'Content-Type': 'text/calendar; charset=utf-8', 'If-Match': event.extendedProps.etag }, body: doc.toString() })
+    status.textContent = ''
+    refreshCalendars()
+  } catch (error) {
+    info.revert()
+    status.textContent = `Could not update event: ${error.message}. Refresh and try again.`
+  }
+}
 
 function escapeXml(value) {
   return value.replace(/[<>&"']/g, char => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[char])
@@ -280,6 +376,8 @@ preferencesForm.addEventListener('submit', event => {
   localStorage.setItem('calendarPreferences', JSON.stringify(preferences))
   applyTheme(preferences.theme, preferences.themeColors)
   calendar.setOption('firstDay', preferences.firstDay)
+  monthPreview.setOption('firstDay', preferences.firstDay)
+  updateMonthPreview()
   calendar.setOption('weekends', preferences.weekends)
   calendar.setOption('eventTimeFormat', { hour: 'numeric', minute: '2-digit', hour12: preferences.hourCycle === '12' })
   calendar.setOption('slotLabelFormat', { hour: 'numeric', minute: '2-digit', hour12: preferences.hourCycle === '12' })
@@ -306,9 +404,9 @@ $('#create-calendar-form').addEventListener('submit', async event => {
 })
 $('#create-calendar-form').elements.name.addEventListener('input', event => event.target.setCustomValidity(''))
 
-function nativeDateTimeValue(date) {
+function nativeDateValue(date) {
   const shifted = new Date(date.getTime() - date.getTimezoneOffset() * 60000)
-  return shifted.toISOString().slice(0, 16)
+  return shifted.toISOString().slice(0, 10)
 }
 
 function displayDateTime(date) {
@@ -328,25 +426,127 @@ function parseDateTime(value) {
   return date
 }
 
+function eventDateTime(name) {
+  return parseDateTime(`${form.elements[`${name}Date`].value} ${form.elements[`${name}Time`].value}`)
+}
+
+let previousStart = null
+
+function startDateChanged() {
+  const start = eventDateTime('start')
+  if (!start) return
+  const end = adjustedEndForStart(previousStart, start, eventDateTime('end'))
+  if (end) {
+    form.elements.endDate.value = displayDateTime(end).slice(0, 10)
+    form.elements.endTime.value = displayDateTime(end).slice(11)
+    form.elements.endPicker.value = nativeDateValue(end)
+    form.elements.endDate.setCustomValidity('')
+    form.elements.endTime.setCustomValidity('')
+  }
+  previousStart = start
+}
+
 for (const name of ['start', 'end']) {
-  const input = form.elements[name]
+  const dateInput = form.elements[`${name}Date`]
+  const timeInput = form.elements[`${name}Time`]
   const picker = form.elements[`${name}Picker`]
-  input.addEventListener('input', () => {
-    input.setCustomValidity('')
-    const date = parseDateTime(input.value)
-    picker.value = date ? nativeDateTimeValue(date) : ''
+  dateInput.addEventListener('input', () => {
+    dateInput.setCustomValidity('')
+    const date = parseDateTime(`${dateInput.value} 00:00`)
+    picker.value = date ? nativeDateValue(date) : ''
+  })
+  dateInput.addEventListener('change', () => { if (name === 'start') startDateChanged() })
+  timeInput.addEventListener('input', () => {
+    timeInput.setCustomValidity('')
+    if (name === 'start') previousStart = eventDateTime('start') || previousStart
   })
   picker.addEventListener('change', () => {
     if (!picker.value) return
-    const date = new Date(picker.value)
-    if (!Number.isNaN(date.getTime())) {
-      input.value = displayDateTime(date)
-      input.setCustomValidity('')
-    }
+    const [year, month, day] = picker.value.split('-')
+    dateInput.value = `${day}.${month}.${year}`
+    dateInput.setCustomValidity('')
+    if (name === 'start') startDateChanged()
   })
 }
 
-function openEditor(event, date = new Date()) {
+const clockDialog = $('#clock-dialog')
+const clockFace = $('#clock-face')
+let clockTarget, clockDate, clockStage
+
+function renderClock() {
+  const hours = clockDate.getHours(), minutes = clockDate.getMinutes()
+  $('#clock-hours').textContent = String(hours).padStart(2, '0')
+  $('#clock-minutes').textContent = String(minutes).padStart(2, '0')
+  $('#clock-hours').classList.toggle('clock-active', clockStage === 'hours')
+  $('#clock-minutes').classList.toggle('clock-active', clockStage === 'minutes')
+  $('#clock-hours').setAttribute('aria-pressed', String(clockStage === 'hours'))
+  $('#clock-minutes').setAttribute('aria-pressed', String(clockStage === 'minutes'))
+  $('#clock-minute-input').value = minutes
+  $('#clock-instructions').textContent = clockStage === 'hours' ? 'Choose an hour' : 'Choose minutes, or enter an exact minute below'
+  clockFace.setAttribute('aria-label', clockStage === 'hours' ? 'Choose hour' : 'Choose minutes')
+  clockFace.replaceChildren()
+  const values = clockStage === 'hours' ? Array.from({ length: 24 }, (_, i) => i) : Array.from({ length: 12 }, (_, i) => i * 5)
+  for (const value of values) {
+    const button = document.createElement('button')
+    const index = clockStage === 'hours' ? value % 12 : value / 5
+    const angle = index * Math.PI / 6
+    const radius = clockStage === 'hours' && value >= 1 && value <= 12 ? 39 : clockStage === 'hours' ? 25 : 39
+    button.type = 'button'
+    button.className = 'clock-number'
+    button.style.left = `${50 + radius * Math.sin(angle)}%`
+    button.style.top = `${50 - radius * Math.cos(angle)}%`
+    button.textContent = String(value).padStart(2, '0')
+    const selected = clockStage === 'hours' ? value === hours : value === minutes
+    button.classList.toggle('clock-selected', selected)
+    button.setAttribute('aria-pressed', String(selected))
+    button.setAttribute('aria-label', clockStage === 'hours' ? `${value} hours` : `${value} minutes`)
+    button.addEventListener('click', () => {
+      if (clockStage === 'hours') { clockDate.setHours(value); clockStage = 'minutes' }
+      else clockDate.setMinutes(value)
+      renderClock()
+    })
+    clockFace.append(button)
+  }
+}
+
+function openClock(target, date) {
+  clockTarget = target
+  clockDate = date
+  clockStage = 'hours'
+  $('#clock-title').textContent = `Choose ${clockTarget} time`
+  renderClock()
+  clockDialog.showModal()
+}
+for (const button of document.querySelectorAll('.open-clock')) {
+  button.addEventListener('click', () => {
+    const target = button.dataset.clockFor
+    const input = form.elements[`${target}Time`]
+    const date = parseDateTime(`01.01.2000 ${input.value}`) || new Date(2000, 0, 1, 0, 0)
+    input.setCustomValidity('')
+    openClock(target, date)
+  })
+}
+$('#clock-hours').addEventListener('click', () => { clockStage = 'hours'; renderClock() })
+$('#clock-minutes').addEventListener('click', () => { clockStage = 'minutes'; renderClock() })
+$('#clock-minute-input').addEventListener('input', event => {
+  if (event.target.value !== '' && event.target.validity.valid) {
+    clockDate.setMinutes(Number(event.target.value))
+    $('#clock-minutes').textContent = String(clockDate.getMinutes()).padStart(2, '0')
+  }
+})
+$('#clock-cancel').addEventListener('click', () => clockDialog.close())
+$('#clock-apply').addEventListener('click', () => {
+  const minuteInput = $('#clock-minute-input')
+  if (minuteInput.value === '' || !minuteInput.reportValidity()) { minuteInput.focus(); return }
+  clockDate.setMinutes(Number(minuteInput.value))
+  const input = form.elements[`${clockTarget}Time`]
+  input.value = displayDateTime(clockDate).slice(11)
+  input.setCustomValidity('')
+  if (clockTarget === 'start') previousStart = eventDateTime('start') || previousStart
+  clockDialog.close()
+})
+
+function openEditor(event, date = new Date(), selectedEnd = null) {
   selectedEvent = event
   form.reset(); $('#editor-error').textContent = ''
   $('#editor-title').textContent = event ? 'Edit event' : 'New event'
@@ -356,13 +556,15 @@ function openEditor(event, date = new Date()) {
     return
   }
   const start = event?.start || date
-  const end = event?.end || new Date(start.getTime() + 3600000)
-  form.elements.start.value = displayDateTime(start)
-  form.elements.end.value = displayDateTime(end)
-  form.elements.startPicker.value = nativeDateTimeValue(start)
-  form.elements.endPicker.value = nativeDateTimeValue(end)
-  form.elements.start.setCustomValidity('')
-  form.elements.end.setCustomValidity('')
+  const end = event?.end || selectedEnd || new Date(start.getTime() + 3600000)
+  form.elements.startDate.value = displayDateTime(start).slice(0, 10)
+  form.elements.startTime.value = displayDateTime(start).slice(11)
+  form.elements.endDate.value = displayDateTime(end).slice(0, 10)
+  form.elements.endTime.value = displayDateTime(end).slice(11)
+  form.elements.startPicker.value = nativeDateValue(start)
+  form.elements.endPicker.value = nativeDateValue(end)
+  previousStart = eventDateTime('start')
+  for (const name of ['startDate', 'startTime', 'endDate', 'endTime']) form.elements[name].setCustomValidity('')
   if (event) {
     const component = new ICAL.Component(ICAL.parse(event.extendedProps.data)).getFirstSubcomponent('vevent')
     form.elements.summary.value = component.getFirstPropertyValue('summary') || ''
@@ -376,7 +578,7 @@ function openEditor(event, date = new Date()) {
 
 form.addEventListener('submit', async event => {
   event.preventDefault()
-  const start = parseDateTime(form.elements.start.value), end = parseDateTime(form.elements.end.value)
+  const start = eventDateTime('start'), end = eventDateTime('end')
   if (!start || !end) { $('#editor-error').textContent = 'Enter a valid date and time as DD.MM.YYYY HH:MM.'; return }
   if (end <= start) { $('#editor-error').textContent = 'The end must be after the start.'; return }
   try {
@@ -393,16 +595,17 @@ form.addEventListener('submit', async event => {
     }
     item.updatePropertyWithValue('last-modified', ICAL.Time.fromJSDate(new Date(), true))
     for (const name of ['summary', 'location', 'description']) item.updatePropertyWithValue(name, form.elements[name].value)
+    item.removeAllProperties('duration')
     item.updatePropertyWithValue('dtstart', ICAL.Time.fromJSDate(start, true)); item.updatePropertyWithValue('dtend', ICAL.Time.fromJSDate(end, true))
     const href = selectedEvent?.extendedProps.href || `${form.elements.calendar.value.replace(/\/?$/, '/')}${newId()}.ics`
     const condition = selectedEvent ? { 'If-Match': selectedEvent.extendedProps.etag } : { 'If-None-Match': '*' }
     await request(href, { method: 'PUT', headers: { 'Content-Type': 'text/calendar; charset=utf-8', ...condition }, body: doc.toString() })
-    editor.close(); calendar.refetchEvents(); status.textContent = ''
+    editor.close(); refreshCalendars(); status.textContent = ''
   } catch (error) { $('#editor-error').textContent = `${error.message}. Refresh and try again.` }
 })
 $('#delete-event').addEventListener('click', async () => {
   if (!selectedEvent || !confirm('Delete this event?')) return
-  try { await request(selectedEvent.extendedProps.href, { method: 'DELETE', headers: { 'If-Match': selectedEvent.extendedProps.etag } }); editor.close(); calendar.refetchEvents() }
+  try { await request(selectedEvent.extendedProps.href, { method: 'DELETE', headers: { 'If-Match': selectedEvent.extendedProps.etag } }); editor.close(); refreshCalendars() }
   catch (error) { $('#editor-error').textContent = error.message.includes('403') ? 'Event deletion is disabled on the server.' : error.message }
 })
 $('#cancel-event').addEventListener('click', () => editor.close())
@@ -411,8 +614,8 @@ $('#disconnect').addEventListener('click', () => { sessionStorage.removeItem('ca
 $('#login-form').addEventListener('submit', async event => {
   event.preventDefault()
   auth = { username: event.target.elements.username.value, token: event.target.elements.token.value }
-  try { await loadCalendars(); sessionStorage.setItem('calendarCredentials', JSON.stringify(auth)); login.close(); calendar.refetchEvents(); status.textContent = '' }
+  try { await loadCalendars(); sessionStorage.setItem('calendarCredentials', JSON.stringify(auth)); login.close(); refreshCalendars(); status.textContent = '' }
   catch (error) { status.textContent = error.message; alert('Could not connect. Check the username and app token.') }
 })
-if (auth) loadCalendars().then(() => calendar.refetchEvents()).catch(() => { sessionStorage.removeItem('calendarCredentials'); login.showModal() })
+if (auth) loadCalendars().then(() => refreshCalendars()).catch(() => { sessionStorage.removeItem('calendarCredentials'); login.showModal() })
 else login.showModal()
