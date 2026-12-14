@@ -15,3 +15,12 @@ test('leaves valid or incomplete ranges alone', () => {
   assert.equal(adjustedEndForStart(null, start, end), null)
   assert.equal(adjustedEndForStart(end, end, start), null)
 })
+
+test('all-day ranges preserve their number of calendar days across daylight saving', async () => {
+  const { adjustedAllDayEnd, addCalendarDays } = await import('../src/event-duration.js')
+  const start = new Date(2026, 2, 27), end = new Date(2026, 2, 29)
+  const shifted = adjustedAllDayEnd(start, new Date(2026, 3, 5), end)
+  assert.deepEqual([shifted.getFullYear(), shifted.getMonth(), shifted.getDate()], [2026, 3, 7])
+  assert.equal(addCalendarDays(end, 1).getDate(), 30)
+  assert.equal(adjustedAllDayEnd(start, end, end), null)
+})

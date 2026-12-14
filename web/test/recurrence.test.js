@@ -23,3 +23,13 @@ test('serializes an inclusive floating end date in the recurrence rule', () => {
   assert.equal(rule.toString(), 'FREQ=DAILY;UNTIL=20280101T235959')
   assert.equal(simpleRecurrence(rule.toString()).until, '20280101T235959')
 })
+
+test('all-day event dates and recurrence ends use iCalendar DATE values', () => {
+  const day = ICAL.Time.fromData({ year: 2028, month: 1, day: 1, isDate: true })
+  const item = new ICAL.Component('vevent')
+  item.addPropertyWithValue('dtstart', day)
+  item.addPropertyWithValue('rrule', new ICAL.Recur({ freq: 'DAILY', until: day }))
+  assert.match(item.toString(), /DTSTART;VALUE=DATE:20280101/)
+  assert.match(item.toString(), /UNTIL=20280101/)
+  assert.equal(simpleRecurrence('FREQ=DAILY;UNTIL=20280101').until, '20280101')
+})

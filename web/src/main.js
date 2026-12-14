@@ -5,7 +5,7 @@ import timeGridPlugin from '@fullcalendar/timegrid'
 import interactionPlugin from '@fullcalendar/interaction'
 import ICAL from 'ical.js'
 import './style.css'
-import { adjustedEndForStart } from './event-duration.js'
+import { adjustedEndForStart, adjustedAllDayEnd, addCalendarDays } from './event-duration.js'
 import { simpleRecurrence } from './recurrence.js'
 
 const $ = selector => document.querySelector(selector)
@@ -173,10 +173,8 @@ const calendar = new Calendar($('#calendar'), {
   weekends: preferences.weekends, eventTimeFormat: { hour: 'numeric', minute: '2-digit', hour12: preferences.hourCycle === '12' },
   slotLabelFormat: { hour: 'numeric', minute: '2-digit', hour12: preferences.hourCycle === '12' },
   height: '100%', nowIndicator: true, selectable: true, editable: true,
-  selectAllow: info => !info.allDay,
   eventAllow: (dropInfo, event) => !dropInfo.allDay && !event.extendedProps.recurring && !event.allDay,
-  dateClick: info => { if (info.allDay) openEditor(null, info.date) },
-  select: info => { openEditor(null, info.start, info.end); calendar.unselect() },
+  select: info => { openEditor(null, info.start, info.end, info.allDay); calendar.unselect() },
   eventDrop: saveEventDates, eventResize: saveEventDates,
   datesSet: info => {
     if (monthPreview) {
@@ -453,7 +451,7 @@ function parseDateTime(value) {
 }
 
 function eventDateTime(name) {
-  return parseDateTime(`${form.elements[`${name}Date`].value} ${form.elements[`${name}Time`].value}`)
+  return parseDateTime(`${form.elements[`${name}Date`].value} ${form.elements.allDay.checked ? '00:00' : form.elements[`${name}Time`].value}`)
 }
 
 let previousStart = null
@@ -461,7 +459,8 @@ let previousStart = null
 function startDateChanged() {
   const start = eventDateTime('start')
   if (!start) return
-  const end = adjustedEndForStart(previousStart, start, eventDateTime('end'))
+  const currentEnd = eventDateTime('end')
+  const end = form.elements.allDay.checked ? adjustedAllDayEnd(previousStart, start, currentEnd) : adjustedEndForStart(previousStart, start, currentEnd)
   if (end) {
     form.elements.endDate.value = displayDateTime(end).slice(0, 10)
     form.elements.endTime.value = displayDateTime(end).slice(11)
@@ -579,6 +578,7 @@ let originalSeriesEnd = null
 let seriesHasExceptions = false
 let seriesTimezoneRestricted = false
 let seriesFloating = false
+let originalSeriesAllDay = false
 
 function updateRecurrenceControls() {
   const enabled = form.elements.repeatEnabled.checked
@@ -608,29 +608,35 @@ form.elements.colorEnabled.addEventListener('change', () => {
 })
 form.elements.eventColor.addEventListener('input', () => { eventColorChanged = true })
 
-function openEditor(event, date = new Date(), selectedEnd = null) {
+function updateAllDayControls() {
+  const allDay = form.elements.allDay.checked
+  for (const element of form.querySelectorAll('.event-time')) element.hidden = allDay
+  for (const name of ['startTime', 'endTime']) form.elements[name].disabled = allDay
+  previousStart = eventDateTime('start')
+}
+form.elements.allDay.addEventListener('change', updateAllDayControls)
+
+function openEditor(event, date = new Date(), selectedEnd = null, selectedAllDay = false) {
   selectedEvent = event
   form.reset(); $('#editor-error').textContent = ''
   eventColorChanged = false
   recurrenceChanged = false
   originalSeriesStart = null; originalSeriesEnd = null
-  seriesHasExceptions = false; seriesTimezoneRestricted = false; seriesFloating = false
+  seriesHasExceptions = false; seriesTimezoneRestricted = false; seriesFloating = false; originalSeriesAllDay = false
   form.elements.eventColor.value = preferences.themeColors[preferences.theme] || themeDefaults[preferences.theme]
   form.elements.eventColor.disabled = true
   $('#editor-title').textContent = event ? 'Edit event' : 'New event'
   $('#delete-event').hidden = !event
-  if (event?.allDay) {
-    status.textContent = 'All-day events can be viewed here. Edit them in a CalDAV client to preserve their details.'
-    return
-  }
   let start = event?.start || date
-  let end = event?.end || selectedEnd || new Date(start.getTime() + 3600000)
+  const allDay = event ? event.allDay : selectedAllDay
+  form.elements.allDay.checked = allDay
+  let end = event?.end || selectedEnd || (allDay ? addCalendarDays(start, 1) : new Date(start.getTime() + 3600000))
   if (event?.extendedProps.recurring) {
     const doc = new ICAL.Component(ICAL.parse(event.extendedProps.data))
     const master = doc.getAllSubcomponents('vevent').find(item => !item.hasProperty('recurrence-id'))
     const series = new ICAL.Event(master)
     start = series.startDate.toJSDate(); end = series.endDate.toJSDate()
-    originalSeriesStart = start.getTime(); originalSeriesEnd = end.getTime()
+    originalSeriesStart = start.getTime(); originalSeriesEnd = end.getTime(); originalSeriesAllDay = allDay
     seriesHasExceptions = doc.getAllSubcomponents('vevent').length > 1 || master.hasProperty('exdate') || master.hasProperty('rdate') || master.getAllProperties('rrule').length !== 1
     const dtstart = master.getFirstProperty('dtstart')
     seriesTimezoneRestricted = Boolean(dtstart.getParameter('tzid'))
@@ -648,13 +654,14 @@ function openEditor(event, date = new Date(), selectedEnd = null) {
     $('#editor-title').textContent = 'Edit event series'
   }
   updateRecurrenceControls()
+  if (allDay) end = addCalendarDays(end, -1)
   form.elements.startDate.value = displayDateTime(start).slice(0, 10)
   form.elements.startTime.value = displayDateTime(start).slice(11)
   form.elements.endDate.value = displayDateTime(end).slice(0, 10)
   form.elements.endTime.value = displayDateTime(end).slice(11)
   form.elements.startPicker.value = nativeDateValue(start)
   form.elements.endPicker.value = nativeDateValue(end)
-  previousStart = eventDateTime('start')
+  updateAllDayControls()
   for (const name of ['startDate', 'startTime', 'endDate', 'endTime']) form.elements[name].setCustomValidity('')
   if (event) {
     const component = new ICAL.Component(ICAL.parse(event.extendedProps.data)).getFirstSubcomponent('vevent')
@@ -673,10 +680,15 @@ function openEditor(event, date = new Date(), selectedEnd = null) {
 
 form.addEventListener('submit', async event => {
   event.preventDefault()
-  const start = eventDateTime('start'), end = eventDateTime('end')
-  if (!start || !end) { $('#editor-error').textContent = 'Enter a valid date and time as DD.MM.YYYY HH:MM.'; return }
+  const start = eventDateTime('start'), displayedEnd = eventDateTime('end')
+  const allDay = form.elements.allDay.checked
+  const end = allDay && displayedEnd ? addCalendarDays(displayedEnd, 1) : displayedEnd
+  if (!start || !end) { $('#editor-error').textContent = allDay ? 'Enter valid dates as DD.MM.YYYY.' : 'Enter a valid date and time as DD.MM.YYYY HH:MM.'; return }
   if (end <= start) { $('#editor-error').textContent = 'The end must be after the start.'; return }
-  const seriesDatesChanged = originalSeriesStart !== null && (start.getTime() !== originalSeriesStart || end.getTime() !== originalSeriesEnd)
+  const seriesDatesChanged = originalSeriesStart !== null && (start.getTime() !== originalSeriesStart || end.getTime() !== originalSeriesEnd || allDay !== originalSeriesAllDay)
+  if (originalSeriesStart !== null && allDay !== originalSeriesAllDay && !recurrenceChanged) {
+    $('#editor-error').textContent = 'Change the repetition settings when converting a series between timed and all-day.'; return
+  }
   if (seriesHasExceptions && (seriesDatesChanged || recurrenceChanged)) {
     $('#editor-error').textContent = 'This series has exceptions or additional recurrence dates. Edit its schedule in a CalDAV client to preserve them.'; return
   }
@@ -704,7 +716,10 @@ form.addEventListener('submit', async event => {
     if (originalSeriesStart === null || seriesDatesChanged) {
       item.removeAllProperties('duration')
       const floating = seriesFloating || (!selectedEvent && form.elements.repeatEnabled.checked)
-      item.updatePropertyWithValue('dtstart', ICAL.Time.fromJSDate(start, !floating)); item.updatePropertyWithValue('dtend', ICAL.Time.fromJSDate(end, !floating))
+      item.removeAllProperties('dtstart'); item.removeAllProperties('dtend')
+      const icalDate = date => ICAL.Time.fromData({ year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate(), isDate: true })
+      item.addPropertyWithValue('dtstart', allDay ? icalDate(start) : ICAL.Time.fromJSDate(start, !floating))
+      item.addPropertyWithValue('dtend', allDay ? icalDate(end) : ICAL.Time.fromJSDate(end, !floating))
     }
     if (recurrenceChanged && (!form.elements.repeatEnabled.checked || form.elements.recurrence.value !== 'custom')) {
       item.removeAllProperties('rrule')
@@ -722,7 +737,7 @@ form.addEventListener('submit', async event => {
           const [year, month, day] = untilValue.split('-').map(Number)
           const endOfDay = new Date(year, month - 1, day, 23, 59, 59)
           const floating = seriesFloating || (!selectedEvent && form.elements.repeatEnabled.checked)
-          rule.until = ICAL.Time.fromJSDate(endOfDay, !floating)
+          rule.until = allDay ? ICAL.Time.fromData({ year, month, day, isDate: true }) : ICAL.Time.fromJSDate(endOfDay, !floating)
         }
         item.addPropertyWithValue('rrule', new ICAL.Recur(rule))
       }

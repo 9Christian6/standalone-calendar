@@ -8,6 +8,6 @@ export function simpleRecurrence(rule) {
   if (values.INTERVAL && (!/^\d+$/.test(values.INTERVAL) || Number(values.INTERVAL) < 1 || Number(values.INTERVAL) > 999)) return null
   if (values.COUNT && (!/^\d+$/.test(values.COUNT) || Number(values.COUNT) < 1 || Number(values.COUNT) > 99999)) return null
   if (values.COUNT && values.UNTIL) return null
-  if (values.UNTIL && !/^\d{8}T\d{6}Z?$/.test(values.UNTIL)) return null
+  if (values.UNTIL && !/^\d{8}(?:T\d{6}Z?)?$/.test(values.UNTIL)) return null
   return { frequency: values.FREQ, interval: values.INTERVAL || '1', count: values.COUNT || '', until: values.UNTIL || '' }
 }

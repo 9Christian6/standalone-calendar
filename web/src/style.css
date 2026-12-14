@@ -164,3 +164,6 @@ aside .primary { border-radius: 22px; text-align: center; font-weight: 600; }
   #calendar .fc-toolbar { gap: 8px; }
   #calendar .fc-toolbar-title { font-size: 1rem; }
 }
+
+#event-form .all-day-toggle { display: flex; align-items: center; gap: 8px; }
+#event-form .event-time[hidden] { display: none; }
