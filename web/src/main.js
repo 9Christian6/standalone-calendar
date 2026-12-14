@@ -603,10 +603,28 @@ form.addEventListener('submit', async event => {
     editor.close(); refreshCalendars(); status.textContent = ''
   } catch (error) { $('#editor-error').textContent = `${error.message}. Refresh and try again.` }
 })
-$('#delete-event').addEventListener('click', async () => {
-  if (!selectedEvent || !confirm('Delete this event?')) return
-  try { await request(selectedEvent.extendedProps.href, { method: 'DELETE', headers: { 'If-Match': selectedEvent.extendedProps.etag } }); editor.close(); refreshCalendars() }
-  catch (error) { $('#editor-error').textContent = error.message.includes('403') ? 'Event deletion is disabled on the server.' : error.message }
+const deleteDialog = $('#delete-dialog')
+const deleteConfirm = $('#delete-confirm')
+const deleteCancel = $('#delete-cancel')
+$('#delete-event').addEventListener('click', () => {
+  if (selectedEvent) deleteDialog.showModal()
+})
+deleteCancel.addEventListener('click', () => deleteDialog.close())
+deleteDialog.addEventListener('cancel', event => { if (deleteConfirm.disabled) event.preventDefault() })
+deleteConfirm.addEventListener('click', async () => {
+  if (!selectedEvent) return
+  deleteConfirm.disabled = true
+  deleteCancel.disabled = true
+  try {
+    await request(selectedEvent.extendedProps.href, { method: 'DELETE', headers: { 'If-Match': selectedEvent.extendedProps.etag } })
+    deleteDialog.close(); editor.close(); refreshCalendars()
+  } catch (error) {
+    deleteDialog.close()
+    $('#editor-error').textContent = error.message.includes('403') ? 'Event deletion is disabled on the server.' : error.message
+  } finally {
+    deleteConfirm.disabled = false
+    deleteCancel.disabled = false
+  }
 })
 $('#cancel-event').addEventListener('click', () => editor.close())
 $('#new-event').addEventListener('click', () => openEditor(null))

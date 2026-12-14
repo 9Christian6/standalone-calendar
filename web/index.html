@@ -31,6 +31,11 @@
     </div>
   </dialog>
   <dialog id="editor"><form id="event-form"><h2 id="editor-title">New event</h2><label>Title<input name="summary" required></label><label>Calendar<select name="calendar" required></select></label><div class="event-date-time"><label>Start date<span class="date-time-control"><input name="startDate" type="text" placeholder="DD.MM.YYYY" aria-label="Start date (DD.MM.YYYY)" required autocomplete="off"><input name="startPicker" type="date" aria-label="Choose start date"></span></label><label>Start time<span class="date-time-control"><input name="startTime" type="text" placeholder="HH:MM" aria-label="Start time (HH:MM)" required autocomplete="off"><button type="button" class="open-clock" data-clock-for="start" aria-label="Choose start time with clock">◷</button></span></label></div><div class="event-date-time"><label>End date<span class="date-time-control"><input name="endDate" type="text" placeholder="DD.MM.YYYY" aria-label="End date (DD.MM.YYYY)" required autocomplete="off"><input name="endPicker" type="date" aria-label="Choose end date"></span></label><label>End time<span class="date-time-control"><input name="endTime" type="text" placeholder="HH:MM" aria-label="End time (HH:MM)" required autocomplete="off"><button type="button" class="open-clock" data-clock-for="end" aria-label="Choose end time with clock">◷</button></span></label></div><label>Location<input name="location"></label><label>Description<textarea name="description"></textarea></label><p id="editor-error" role="alert"></p><div class="actions"><button type="button" id="delete-event">Delete</button><button type="button" id="cancel-event">Cancel</button><button class="primary">Save</button></div></form></dialog>
+  <dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-question">
+    <h2 id="delete-title">Delete event?</h2>
+    <p id="delete-question">Are you sure you want to delete this event?</p>
+    <div class="actions"><button type="button" id="delete-cancel" autofocus>Cancel</button><button type="button" id="delete-confirm" class="delete-confirm">Delete event</button></div>
+  </dialog>
   <dialog id="clock-dialog" aria-labelledby="clock-title">
     <h2 id="clock-title">Choose time</h2>
     <div class="clock-time" aria-label="Selected time">
