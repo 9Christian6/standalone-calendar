@@ -7,6 +7,7 @@ import ICAL from 'ical.js'
 import './style.css'
 import { adjustedEndForStart, adjustedAllDayEnd, addCalendarDays } from './event-duration.js'
 import { simpleRecurrence } from './recurrence.js'
+import { appendHistory, changeHistory, completeHistory, historyTarget } from './history.js'
 
 const $ = selector => document.querySelector(selector)
 const status = $('#status')
@@ -57,6 +58,72 @@ let auth = credentials
 let collections = []
 let selectedEvent = null
 let draftThemeColors = {}
+
+let historyBusy = false
+let historyAvailable = true
+const historyAccount = () => `${location.origin}/caldav/principal/${encodeURIComponent(auth.username)}/`
+
+async function updateHistoryButtons() {
+  if (!auth || historyBusy || !historyAvailable) {
+    $('#undo-event').disabled = true; $('#redo-event').disabled = true
+    return
+  }
+  try {
+    const result = await changeHistory(entries => ({ undo: Boolean(historyTarget(entries, historyAccount())), redo: Boolean(historyTarget(entries, historyAccount(), true)) }))
+    $('#undo-event').disabled = !result.undo
+    $('#redo-event').disabled = !result.redo
+  } catch (error) {
+    historyAvailable = false
+    $('#undo-event').disabled = true; $('#redo-event').disabled = true
+    status.textContent = `Event history unavailable: ${error.message}`
+  }
+}
+
+async function recordEventChange(href, before, after, etag) {
+  try {
+    const entry = { id: newId(), account: historyAccount(), href, before, after, etag }
+    const saved = await changeHistory(entries => {
+      const next = appendHistory(entries, entry)
+      entries.splice(0, entries.length, ...next)
+      return next.some(item => item.id === entry.id)
+    })
+    await updateHistoryButtons()
+    if (!saved) return 'This event change exceeds the history size limit and cannot be undone.'
+    if (after !== null && !etag) return 'The server did not provide an event version; this change cannot be undone safely.'
+    return ''
+  } catch (error) {
+    historyAvailable = false
+    await updateHistoryButtons()
+    return `Event change saved, but history could not be recorded: ${error.message}`
+  }
+}
+
+async function applyEventHistory(redo) {
+  if (historyBusy || !auth) return
+  historyBusy = true
+  await updateHistoryButtons()
+  try {
+    const entry = await changeHistory(entries => historyTarget(entries, historyAccount(), redo))
+    if (!entry) return
+    const target = redo ? entry.after : entry.before
+    const current = redo ? entry.before : entry.after
+    if (current !== null && !entry.etag) throw new Error('The server did not provide an event version')
+    const response = target === null
+      ? await request(entry.href, { method: 'DELETE', headers: { 'If-Match': entry.etag } })
+      : await request(entry.href, { method: 'PUT', headers: { 'Content-Type': 'text/calendar; charset=utf-8', ...(current === null ? { 'If-None-Match': '*' } : { 'If-Match': entry.etag }) }, body: target })
+    const etag = target === null ? null : response.headers.get('ETag')
+    await changeHistory(entries => completeHistory(entries, entry.id, redo, etag))
+    refreshCalendars()
+    status.textContent = `${redo ? 'Redid' : 'Undid'} event change.`
+  } catch (error) {
+    status.textContent = `Could not ${redo ? 'redo' : 'undo'} event change: ${error.message}`
+  } finally {
+    historyBusy = false
+    await updateHistoryButtons()
+  }
+}
+$('#undo-event').addEventListener('click', () => applyEventHistory(false))
+$('#redo-event').addEventListener('click', () => applyEventHistory(true))
 
 function authorization() {
   return `Basic ${btoa(unescape(encodeURIComponent(`${auth.username}:${auth.token}`)))}`
@@ -258,6 +325,8 @@ $('#search-form').addEventListener('submit', async event => {
 })
 
 async function saveEventDates(info) {
+  if (historyBusy) { info.revert(); status.textContent = 'Wait for the current event change to finish.'; return }
+  historyBusy = true; updateHistoryButtons()
   try {
     const event = info.event
     if (!event.extendedProps.etag) throw new Error('The server did not provide an event version')
@@ -270,13 +339,14 @@ async function saveEventDates(info) {
     item.removeAllProperties('duration')
     item.updatePropertyWithValue('dtstart', ICAL.Time.fromJSDate(event.start, true))
     item.updatePropertyWithValue('dtend', ICAL.Time.fromJSDate(event.end, true))
-    await request(event.extendedProps.href, { method: 'PUT', headers: { 'Content-Type': 'text/calendar; charset=utf-8', 'If-Match': event.extendedProps.etag }, body: doc.toString() })
-    status.textContent = ''
+    const data = doc.toString()
+    const response = await request(event.extendedProps.href, { method: 'PUT', headers: { 'Content-Type': 'text/calendar; charset=utf-8', 'If-Match': event.extendedProps.etag }, body: data })
+    status.textContent = await recordEventChange(event.extendedProps.href, event.extendedProps.data, data, response.headers.get('ETag'))
     refreshCalendars()
   } catch (error) {
     info.revert()
     status.textContent = `Could not update event: ${error.message}. Refresh and try again.`
-  }
+  } finally { historyBusy = false; updateHistoryButtons() }
 }
 
 function escapeXml(value) {
@@ -702,6 +772,9 @@ form.addEventListener('submit', async event => {
   if (seriesTimezoneRestricted && seriesDatesChanged) {
     $('#editor-error').textContent = 'Edit the schedule of this time-zone-based series in a CalDAV client to preserve its time zone.'; return
   }
+  if (historyBusy) { $('#editor-error').textContent = 'Wait for the current event change to finish.'; return }
+  if (selectedEvent && !selectedEvent.extendedProps.etag) { $('#editor-error').textContent = 'The server did not provide an event version.'; return }
+  historyBusy = true; updateHistoryButtons()
   try {
     const doc = selectedEvent ? new ICAL.Component(ICAL.parse(selectedEvent.extendedProps.data)) : new ICAL.Component(['vcalendar', [], []])
     let item = doc.getFirstSubcomponent('vevent')
@@ -751,9 +824,12 @@ form.addEventListener('submit', async event => {
     }
     const href = selectedEvent?.extendedProps.href || `${form.elements.calendar.value.replace(/\/?$/, '/')}${newId()}.ics`
     const condition = selectedEvent ? { 'If-Match': selectedEvent.extendedProps.etag } : { 'If-None-Match': '*' }
-    await request(href, { method: 'PUT', headers: { 'Content-Type': 'text/calendar; charset=utf-8', ...condition }, body: doc.toString() })
-    editor.close(); refreshCalendars(); status.textContent = ''
+    const data = doc.toString()
+    const response = await request(href, { method: 'PUT', headers: { 'Content-Type': 'text/calendar; charset=utf-8', ...condition }, body: data })
+    const message = await recordEventChange(href, selectedEvent?.extendedProps.data ?? null, data, response.headers.get('ETag'))
+    editor.close(); refreshCalendars(); status.textContent = message
   } catch (error) { $('#editor-error').textContent = `${error.message}. Refresh and try again.` }
+  finally { historyBusy = false; updateHistoryButtons() }
 })
 const deleteDialog = $('#delete-dialog')
 const deleteConfirm = $('#delete-confirm')
@@ -767,18 +843,22 @@ $('#delete-event').addEventListener('click', () => {
 deleteCancel.addEventListener('click', () => deleteDialog.close())
 deleteDialog.addEventListener('cancel', event => { if (deleteConfirm.disabled) event.preventDefault() })
 deleteConfirm.addEventListener('click', async () => {
-  if (!selectedEvent) return
+  if (!selectedEvent || historyBusy) return
+  if (!selectedEvent.extendedProps.etag) { deleteDialog.close(); $('#editor-error').textContent = 'The server did not provide an event version.'; return }
+  historyBusy = true; updateHistoryButtons()
   deleteConfirm.disabled = true
   deleteCancel.disabled = true
   try {
     await request(selectedEvent.extendedProps.href, { method: 'DELETE', headers: { 'If-Match': selectedEvent.extendedProps.etag } })
-    deleteDialog.close(); editor.close(); refreshCalendars()
+    const message = await recordEventChange(selectedEvent.extendedProps.href, selectedEvent.extendedProps.data, null, null)
+    deleteDialog.close(); editor.close(); refreshCalendars(); status.textContent = message
   } catch (error) {
     deleteDialog.close()
     $('#editor-error').textContent = error.message.includes('403') ? 'Event deletion is disabled on the server.' : error.message
   } finally {
     deleteConfirm.disabled = false
     deleteCancel.disabled = false
+    historyBusy = false; updateHistoryButtons()
   }
 })
 $('#cancel-event').addEventListener('click', () => editor.close())
@@ -787,8 +867,8 @@ $('#disconnect').addEventListener('click', () => { sessionStorage.removeItem('ca
 $('#login-form').addEventListener('submit', async event => {
   event.preventDefault()
   auth = { username: event.target.elements.username.value, token: event.target.elements.token.value }
-  try { await loadCalendars(); sessionStorage.setItem('calendarCredentials', JSON.stringify(auth)); login.close(); refreshCalendars(); status.textContent = '' }
+  try { await loadCalendars(); sessionStorage.setItem('calendarCredentials', JSON.stringify(auth)); login.close(); refreshCalendars(); status.textContent = ''; updateHistoryButtons() }
   catch (error) { status.textContent = error.message; alert('Could not connect. Check the username and app token.') }
 })
-if (auth) loadCalendars().then(() => refreshCalendars()).catch(() => { sessionStorage.removeItem('calendarCredentials'); login.showModal() })
+if (auth) loadCalendars().then(() => { refreshCalendars(); updateHistoryButtons() }).catch(() => { sessionStorage.removeItem('calendarCredentials'); login.showModal() })
 else login.showModal()

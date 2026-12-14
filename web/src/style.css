@@ -167,3 +167,9 @@ aside .primary { border-radius: 22px; text-align: center; font-weight: 600; }
 
 #event-form .all-day-toggle { display: flex; align-items: center; gap: 8px; }
 #event-form .event-time[hidden] { display: none; }
+
+.history-actions { display: flex; gap: 6px; margin-left: auto; }
+.topbar .history-actions button { margin-left: 0; }
+.topbar #disconnect { margin-left: 0; }
+.topbar .history-actions button:disabled { cursor: default; }
+@media (max-width: 500px) { .topbar { gap: 6px; padding: 0 8px; } .topbar button { padding: 8px; font-size: .8rem; } }

@@ -2,7 +2,7 @@
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Calendar</title></head>
 <body>
-  <header class="topbar"><span class="brand">◷</span><strong>Calendar</strong><button id="disconnect">Sign out</button></header>
+  <header class="topbar"><span class="brand">◷</span><strong>Calendar</strong><div class="history-actions"><button id="undo-event" type="button" title="Undo event change" disabled>↶ Undo</button><button id="redo-event" type="button" title="Redo event change" disabled>↷ Redo</button></div><button id="disconnect">Sign out</button></header>
   <main>
     <aside><button id="new-event" class="primary">＋ New event</button><div id="month-preview" aria-label="Month preview"></div><form id="search-form" role="search"><label for="search-query">Search events</label><div class="search-controls"><input id="search-query" type="search" required placeholder="Title, location, description"><button type="submit">Search</button></div></form><div id="search-results" aria-live="polite"></div><div class="sidebar-title">Your calendars</div><div id="calendars"></div><p id="status" role="status"></p><button id="open-settings" class="settings-link">⚙ Calendar settings</button></aside>
     <section class="content"><div id="calendar"></div></section>

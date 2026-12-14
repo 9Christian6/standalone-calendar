@@ -21,3 +21,5 @@ The interface supports viewing events in month, week and day views, creating and
 The sidebar month preview navigates the main calendar, highlights the focused week and marks days containing events from enabled calendars. Search checks titles, locations and descriptions in enabled calendars; recurring series appear once at their first occurrence. Drag across a timed area to create an event, or drag and resize a timed, non-recurring event to change it. Changes are saved to CalDAV and rejected if another client has changed the event.
 
 Display settings can optionally use iCalendar event `COLOR` properties. Events without a supported color use the theme color.
+
+Undo and redo in the top bar cover event creation, editing, movement, resizing and deletion from this browser. The browser stores event snapshots locally, with a rolling limit of 10 MiB across accounts; older changes are removed first. History is local to this browser and is removed when its site data is cleared. Calendar settings and calendar creation or renaming are not included. Undo and redo use event version checks and may fail if the server forbids deletion or another client changed an event.
