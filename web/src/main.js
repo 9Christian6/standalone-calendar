@@ -17,7 +17,7 @@ const preferencesForm = $('#preferences-form')
 const settingsMessage = $('#settings-message')
 const credentials = JSON.parse(sessionStorage.getItem('calendarCredentials') || 'null')
 const themeDefaults = { blue: '#0077b8', violet: '#7048a5', forest: '#26734d', dark: '#246eb5' }
-const defaultPreferences = { theme: 'blue', defaultView: 'timeGridWeek', firstDay: 1, hourCycle: '24', weekends: true, eventColors: false }
+const defaultPreferences = { theme: 'blue', defaultView: 'timeGridWeek', firstDay: 1, hourCycle: '24', weekends: true, eventColors: true }
 let preferences
 try {
   preferences = { ...defaultPreferences, ...JSON.parse(localStorage.getItem('calendarPreferences') || '{}') }
@@ -110,15 +110,20 @@ function toIcalUtc(date) {
 
 // Canvas resolves iCalendar color names to opaque RGB values for contrast calculation.
 const colorContext = document.createElement('canvas').getContext('2d')
-function eventColor(component, fallback) {
-  const value = component.getFirstPropertyValue('color') ?? fallback?.getFirstPropertyValue('color')
-  if (!preferences.eventColors || typeof value !== 'string' || !colorContext) return {}
+function normalizeEventColor(value) {
+  if (typeof value !== 'string' || !colorContext) return null
   const color = value.trim()
-  if (!/^(?:[a-z]+|#[0-9a-f]{6}|#[0-9a-f]{3})$/i.test(color) || !CSS.supports('color', color) || color.toLowerCase() === 'transparent') return {}
+  if (!/^(?:[a-z]+|#[0-9a-f]{6}|#[0-9a-f]{3})$/i.test(color) || !CSS.supports('color', color) || color.toLowerCase() === 'transparent') return null
   colorContext.fillStyle = '#000000'
   colorContext.fillStyle = color
   const normalized = colorContext.fillStyle
-  if (!/^#[0-9a-f]{6}$/i.test(normalized)) return {}
+  return /^#[0-9a-f]{6}$/i.test(normalized) ? normalized : null
+}
+
+function eventColor(component, fallback) {
+  if (!preferences.eventColors) return {}
+  const normalized = normalizeEventColor(component.getFirstPropertyValue('color') ?? fallback?.getFirstPropertyValue('color'))
+  if (!normalized) return {}
   const channels = [1, 3, 5].map(index => parseInt(normalized.slice(index, index + 2), 16) / 255)
   const linear = channels.map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
   const luminance = linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722
@@ -566,9 +571,19 @@ $('#clock-apply').addEventListener('click', () => {
   clockDialog.close()
 })
 
+let eventColorChanged = false
+form.elements.colorEnabled.addEventListener('change', () => {
+  eventColorChanged = true
+  form.elements.eventColor.disabled = !form.elements.colorEnabled.checked
+})
+form.elements.eventColor.addEventListener('input', () => { eventColorChanged = true })
+
 function openEditor(event, date = new Date(), selectedEnd = null) {
   selectedEvent = event
   form.reset(); $('#editor-error').textContent = ''
+  eventColorChanged = false
+  form.elements.eventColor.value = preferences.themeColors[preferences.theme] || themeDefaults[preferences.theme]
+  form.elements.eventColor.disabled = true
   $('#editor-title').textContent = event ? 'Edit event' : 'New event'
   $('#delete-event').hidden = !event
   if (event?.extendedProps.recurring || event?.allDay) {
@@ -587,6 +602,10 @@ function openEditor(event, date = new Date(), selectedEnd = null) {
   for (const name of ['startDate', 'startTime', 'endDate', 'endTime']) form.elements[name].setCustomValidity('')
   if (event) {
     const component = new ICAL.Component(ICAL.parse(event.extendedProps.data)).getFirstSubcomponent('vevent')
+    const color = component.getFirstPropertyValue('color')
+    form.elements.colorEnabled.checked = Boolean(color)
+    form.elements.eventColor.disabled = !color
+    form.elements.eventColor.value = normalizeEventColor(color) || form.elements.eventColor.value
     form.elements.summary.value = component.getFirstPropertyValue('summary') || ''
     form.elements.location.value = component.getFirstPropertyValue('location') || ''
     form.elements.description.value = component.getFirstPropertyValue('description') || ''
@@ -615,6 +634,10 @@ form.addEventListener('submit', async event => {
     }
     item.updatePropertyWithValue('last-modified', ICAL.Time.fromJSDate(new Date(), true))
     for (const name of ['summary', 'location', 'description']) item.updatePropertyWithValue(name, form.elements[name].value)
+    if (eventColorChanged) {
+      if (form.elements.colorEnabled.checked) item.updatePropertyWithValue('color', form.elements.eventColor.value)
+      else item.removeAllProperties('color')
+    }
     item.removeAllProperties('duration')
     item.updatePropertyWithValue('dtstart', ICAL.Time.fromJSDate(start, true)); item.updatePropertyWithValue('dtend', ICAL.Time.fromJSDate(end, true))
     const href = selectedEvent?.extendedProps.href || `${form.elements.calendar.value.replace(/\/?$/, '/')}${newId()}.ics`
