@@ -943,7 +943,39 @@ impl CalendarReadStore for SqliteCalendarStore {
                 {
                     ()
                 }
-                Err(rustical_store::Error::NotFound) => deleted.push(object_id),
+                Err(rustical_store::Error::NotFound) => {
+                    let mut previously_deleted = false;
+                    if let Some(snapshot) = initial_until {
+                        let previous: Option<String> = sqlx::query_scalar(
+                            "SELECT operation FROM calendarobjectchangelog WHERE principal = ? \
+                             AND cal_id = ? AND object_id = ? AND synctoken <= ? \
+                             ORDER BY synctoken DESC LIMIT 1",
+                        )
+                        .bind(principal)
+                        .bind(cal_id)
+                        .bind(&object_id)
+                        .bind(snapshot)
+                        .fetch_optional(&mut *transaction)
+                        .await
+                        .map_err(crate::Error::from)?;
+                        let readded: i64 = sqlx::query_scalar(
+                            "SELECT EXISTS(SELECT 1 FROM calendarobjectchangelog WHERE principal = ? \
+                             AND cal_id = ? AND object_id = ? AND synctoken > ? \
+                             AND operation = 'Add')",
+                        )
+                        .bind(principal)
+                        .bind(cal_id)
+                        .bind(&object_id)
+                        .bind(snapshot)
+                        .fetch_one(&mut *transaction)
+                        .await
+                        .map_err(crate::Error::from)?;
+                        previously_deleted = previous.as_deref() == Some("Delete") && readded == 0;
+                    }
+                    if !previously_deleted {
+                        deleted.push(object_id);
+                    }
+                }
                 Err(rustical_store::Error::IcalError(_)) if self.skip_broken => (),
                 Err(error) => return Err(error),
             }
@@ -1143,6 +1175,12 @@ impl CalendarWriteStore for SqliteCalendarStore {
             .begin_with(BEGIN_IMMEDIATE)
             .await
             .map_err(crate::Error::from)?;
+
+        match Self::get_object_impl(&mut *tx, principal, cal_id, id, !use_trashbin).await {
+            Ok(_) => (),
+            Err(rustical_store::Error::NotFound) => return Ok(()),
+            Err(error) => return Err(error),
+        }
 
         Self::delete_object_impl(&mut *tx, principal, cal_id, id, use_trashbin).await?;
 

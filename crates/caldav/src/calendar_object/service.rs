@@ -82,6 +82,18 @@ impl<C: CalendarStore> ResourceService for CalendarObjectResourceService<C> {
         }: &Self::PathComponents,
         use_trashbin: bool,
     ) -> Result<(), Self::Error> {
+        match self
+            .cal_store
+            .get_object(principal, calendar_id, object_id, false)
+            .await
+        {
+            Ok(_) if !self.config.allow_event_deletion => {
+                return Err(rustical_dav::Error::Forbidden.into());
+            }
+            Ok(_) => (),
+            Err(rustical_store::Error::NotFound) => return Ok(()),
+            Err(error) => return Err(error.into()),
+        }
         self.cal_store
             .delete_object(principal, calendar_id, object_id, use_trashbin)
             .await?;

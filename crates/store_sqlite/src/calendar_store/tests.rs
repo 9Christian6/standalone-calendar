@@ -89,6 +89,148 @@ async fn test_sync_pages_preserve_changes(
 
 #[rstest]
 #[tokio::test]
+async fn test_repeated_delete_does_not_create_new_sync_changes(
+    #[from(test_store_context)]
+    #[future]
+    context: TestStoreContext,
+) {
+    let store = context.await.cal_store;
+    let principal = "user";
+    let cal_id = "idempotent";
+    store
+        .insert_calendar(Calendar {
+            id: cal_id.to_string(),
+            principal: principal.to_string(),
+            timezone_id: None,
+            meta: CalendarMetadata {
+                description: None,
+                order: 0,
+                color: None,
+                displayname: None,
+            },
+            deleted_at: None,
+            synctoken: 0,
+            push_topic: "test".to_string(),
+            components: vec![CalendarObjectType::Event],
+            subscription_url: None,
+        })
+        .await
+        .unwrap();
+    store
+        .put_object(
+            principal,
+            cal_id,
+            "event",
+            CalendarObject::example_1(),
+            true,
+        )
+        .await
+        .unwrap();
+    store
+        .delete_object(principal, cal_id, "event", true)
+        .await
+        .unwrap();
+    let token = store
+        .get_calendar(principal, cal_id, false)
+        .await
+        .unwrap()
+        .synctoken;
+    store
+        .delete_object(principal, cal_id, "event", true)
+        .await
+        .unwrap();
+    let (_, changes, next_token) = store.sync_changes(principal, cal_id, token).await.unwrap();
+    assert!(changes.is_empty());
+    assert_eq!(next_token, token);
+}
+
+#[rstest]
+#[tokio::test]
+async fn test_initial_sync_ignores_repeated_historical_deletions(
+    #[from(test_store_context)]
+    #[future]
+    context: TestStoreContext,
+) {
+    let context = context.await;
+    let store = context.cal_store;
+    let principal = "user";
+    let cal_id = "historical";
+    store
+        .insert_calendar(Calendar {
+            id: cal_id.to_string(),
+            principal: principal.to_string(),
+            timezone_id: None,
+            meta: CalendarMetadata {
+                description: None,
+                order: 0,
+                color: None,
+                displayname: None,
+            },
+            deleted_at: None,
+            synctoken: 0,
+            push_topic: "test".to_string(),
+            components: vec![CalendarObjectType::Event],
+            subscription_url: None,
+        })
+        .await
+        .unwrap();
+    store
+        .put_object(
+            principal,
+            cal_id,
+            "event",
+            CalendarObject::example_1(),
+            true,
+        )
+        .await
+        .unwrap();
+    store
+        .delete_object(principal, cal_id, "event", true)
+        .await
+        .unwrap();
+    let snapshot = store
+        .get_calendar(principal, cal_id, false)
+        .await
+        .unwrap()
+        .synctoken;
+
+    // Reproduce duplicate deletion records produced by the previous server version.
+    sqlx::query("INSERT INTO calendarobjectchangelog (principal, cal_id, object_id, operation, synctoken) VALUES (?, ?, ?, 'Delete', ?)")
+        .bind(principal).bind(cal_id).bind("event").bind(snapshot + 1)
+        .execute(&context.db).await.unwrap();
+    sqlx::query("UPDATE calendars SET synctoken = ? WHERE principal = ? AND id = ?")
+        .bind(snapshot + 1)
+        .bind(principal)
+        .bind(cal_id)
+        .execute(&context.db)
+        .await
+        .unwrap();
+
+    let page = store
+        .sync_changes_page(principal, cal_id, 0, Some(100), Some(snapshot))
+        .await
+        .unwrap();
+    assert!(page.deleted.is_empty());
+    assert_eq!(page.sync_token, snapshot + 1);
+
+    // A real restore and subsequent deletion after the snapshot remains visible.
+    store
+        .restore_object(principal, cal_id, "event")
+        .await
+        .unwrap();
+    store
+        .delete_object(principal, cal_id, "event", true)
+        .await
+        .unwrap();
+    let page = store
+        .sync_changes_page(principal, cal_id, 0, Some(100), Some(snapshot))
+        .await
+        .unwrap();
+    assert_eq!(page.deleted, vec!["event"]);
+}
+
+#[rstest]
+#[tokio::test]
 async fn test_sync_full(
     #[from(test_store_context)]
     #[future]
@@ -131,7 +273,7 @@ async fn test_sync_full(
         (false, id1, 3),
         (true, id1, 4),
         (true, id3, 5),
-        (false, id4, 6),
+        (false, id4, 5),
     ];
 
     for (add, id, synctoken_after) in operations {

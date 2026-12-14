@@ -71,11 +71,16 @@ const fn default_true() -> bool {
 pub struct CalDavConfig {
     #[serde(default = "default_true")]
     rfc7809: bool,
+    #[serde(default = "default_true")]
+    allow_event_deletion: bool,
 }
 
 impl Default for CalDavConfig {
     fn default() -> Self {
-        Self { rfc7809: true }
+        Self {
+            rfc7809: true,
+            allow_event_deletion: true,
+        }
     }
 }
 

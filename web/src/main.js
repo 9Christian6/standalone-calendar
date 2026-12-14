@@ -360,7 +360,7 @@ form.addEventListener('submit', async event => {
 $('#delete-event').addEventListener('click', async () => {
   if (!selectedEvent || !confirm('Delete this event?')) return
   try { await request(selectedEvent.extendedProps.href, { method: 'DELETE', headers: { 'If-Match': selectedEvent.extendedProps.etag } }); editor.close(); calendar.refetchEvents() }
-  catch (error) { $('#editor-error').textContent = error.message }
+  catch (error) { $('#editor-error').textContent = error.message.includes('403') ? 'Event deletion is disabled on the server.' : error.message }
 })
 $('#cancel-event').addEventListener('click', () => editor.close())
 $('#new-event').addEventListener('click', () => openEditor(null))
