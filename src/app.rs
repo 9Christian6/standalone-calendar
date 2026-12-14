@@ -7,7 +7,7 @@ use axum::response::{Redirect, Response};
 use axum::routing::{any, options};
 use axum_extra::TypedHeader;
 use headers::{HeaderMapExt, UserAgent};
-use http::header::CONNECTION;
+use http::header::{CACHE_CONTROL, CONNECTION};
 use http::{HeaderValue, StatusCode};
 use rustical_caldav::{CalDavConfig, caldav_router};
 use rustical_carddav::carddav_router;
@@ -218,7 +218,16 @@ pub fn make_app<
                 // Otherwise subsequent requests reusing the connection might fail.
                 // See https://github.com/lennart-k/rustical/issues/77
                 let body_empty = req.body().is_end_stream();
+                let calendar_index = matches!(
+                    req.uri().path(),
+                    "/calendar" | "/calendar/" | "/calendar/index.html"
+                );
                 let mut response = next.run(req).await;
+                if calendar_index {
+                    response
+                        .headers_mut()
+                        .insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+                }
                 if !body_empty
                     && (response.status().is_server_error() || response.status().is_client_error())
                 {
