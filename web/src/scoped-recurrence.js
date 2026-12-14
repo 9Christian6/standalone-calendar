@@ -6,18 +6,24 @@ const fromWallMillis = value => {
   const date = new Date(value)
   return new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), date.getUTCHours(), date.getUTCMinutes(), date.getUTCSeconds())
 }
-const timeValue = (date, allDay, floating) => allDay
+const timeValue = (date, allDay, floating, zone) => allDay
   ? ICAL.Time.fromData({ year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate(), isDate: true })
-  : ICAL.Time.fromJSDate(date, !floating)
+  : zone ? ICAL.Time.fromJSDate(date, true).convertToZone(zone) : ICAL.Time.fromJSDate(date, !floating)
+const zonedWallMillis = (date, zone) => {
+  const time = ICAL.Time.fromJSDate(date, true).convertToZone(zone)
+  return Date.UTC(time.year, time.month - 1, time.day, time.hour, time.minute, time.second)
+}
 
 // Create detached occurrences while leaving the series master and its rule untouched.
 export function applyScopedRecurrence(doc, options) {
   const master = doc.getAllSubcomponents('vevent').find(item => !item.hasProperty('recurrence-id'))
   if (!master) throw new Error('The recurring event has no series master')
   const masterStart = master.getFirstProperty('dtstart')
-  if (masterStart.getParameter('tzid')) throw new Error('Editing individual occurrences with an explicit time zone is not yet supported')
+  const tzid = masterStart.getParameter('tzid')
+  const zone = tzid ? (doc.getTimeZoneByID(tzid) || ICAL.TimezoneService.get(tzid)) : null
+  if (tzid && !zone) throw new Error(`The event time zone ${tzid} is not available`)
   const series = new ICAL.Event(master)
-  const floating = series.startDate.zone.tzid !== 'UTC'
+  const floating = !zone && series.startDate.zone.tzid !== 'UTC'
   const originalAllDay = series.startDate.isDate
   if (options.allDay !== originalAllDay) throw new Error('Changing all-day status for part of a series is not supported')
   const iterator = series.iterator()
@@ -42,8 +48,9 @@ export function applyScopedRecurrence(doc, options) {
     if (allExceptions.some(item => item.getFirstPropertyValue('recurrence-id').toUnixTime() >= first)) throw new Error('This series has existing exceptions at or after the selected event; edit it in a CalDAV client to preserve them')
   }
   const changedTime = options.start.getTime() !== options.originalStart.getTime() || options.end.getTime() !== options.originalEnd.getTime()
-  const delta = floating || originalAllDay ? wallMillis(options.start) - wallMillis(options.originalStart) : options.start - options.originalStart
-  const duration = floating || originalAllDay ? wallMillis(options.end) - wallMillis(options.start) : options.end - options.start
+  const wall = zone ? date => zonedWallMillis(date, zone) : wallMillis
+  const delta = zone || floating || originalAllDay ? wall(options.start) - wall(options.originalStart) : options.start - options.originalStart
+  const duration = zone || floating || originalAllDay ? wall(options.end) - wall(options.start) : options.end - options.start
   for (const { occurrence: id, details } of selected) {
     const existing = allExceptions.find(item => item.getFirstPropertyValue('recurrence-id').toString() === id.toString())
     if (existing?.getFirstProperty('recurrence-id').getParameter('range')) throw new Error('A selected occurrence starts an existing range exception; edit it in a CalDAV client')
@@ -51,14 +58,22 @@ export function applyScopedRecurrence(doc, options) {
     const item = new ICAL.Component(JSON.parse(JSON.stringify(source.toJSON())))
     for (const name of ['rrule', 'rdate', 'exdate', 'recurrence-id', 'dtstart', 'dtend', 'duration']) item.removeAllProperties(name)
     const rid = item.addPropertyWithValue('recurrence-id', id)
+    if (tzid) rid.setParameter('tzid', tzid)
     if (options.scope === 'following') rid.setParameter('range', 'THISANDFUTURE')
     let start = details.startDate.toJSDate(), end = details.endDate.toJSDate()
     if (changedTime) {
-      if (floating || originalAllDay) { start = fromWallMillis(wallMillis(start) + delta); end = fromWallMillis(wallMillis(start) + duration) }
+      if (zone) {
+        const localStart = details.startDate.convertToZone(zone)
+        localStart.addDuration(ICAL.Duration.fromSeconds(delta / 1000))
+        const localEnd = localStart.clone()
+        localEnd.addDuration(ICAL.Duration.fromSeconds(duration / 1000))
+        start = localStart.toJSDate(); end = localEnd.toJSDate()
+      } else if (floating || originalAllDay) { start = fromWallMillis(wallMillis(start) + delta); end = fromWallMillis(wallMillis(start) + duration) }
       else { start = new Date(start.getTime() + delta); end = new Date(start.getTime() + duration) }
     }
-    item.addPropertyWithValue('dtstart', timeValue(start, originalAllDay, floating))
-    item.addPropertyWithValue('dtend', timeValue(end, originalAllDay, floating))
+    const startProperty = item.addPropertyWithValue('dtstart', timeValue(start, originalAllDay, floating, zone))
+    const endProperty = item.addPropertyWithValue('dtend', timeValue(end, originalAllDay, floating, zone))
+    if (tzid) { startProperty.setParameter('tzid', tzid); endProperty.setParameter('tzid', tzid) }
     for (const [name, value] of Object.entries(options.changes)) {
       if (value === null) item.removeAllProperties(name)
       else item.updatePropertyWithValue(name, value)
