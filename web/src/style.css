@@ -75,3 +75,9 @@ input, select, textarea { background: var(--theme-surface); color: var(--theme-t
 .theme-color-controls input[type="text"] { width: 110px; font-family: monospace; }
 #theme-color-help { margin: 0; }
 
+.date-time-control { display: flex; gap: 8px; align-items: center; }
+.date-time-control input[type="text"] { flex: 1; min-width: 0; }
+.date-time-control input[type="datetime-local"] { flex: 0 0 42px; width: 42px; padding: 8px; }
+.date-time-control input[type="datetime-local"]::-webkit-datetime-edit { display: none; }
+.date-time-control input[type="datetime-local"]::-webkit-calendar-picker-indicator { margin: 0; cursor: pointer; }
+

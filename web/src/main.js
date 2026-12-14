@@ -1,4 +1,5 @@
 import { Calendar } from '@fullcalendar/core'
+import enGbLocale from '@fullcalendar/core/locales/en-gb'
 import dayGridPlugin from '@fullcalendar/daygrid'
 import timeGridPlugin from '@fullcalendar/timegrid'
 import interactionPlugin from '@fullcalendar/interaction'
@@ -142,6 +143,7 @@ async function getEvents(range) {
 
 const calendar = new Calendar($('#calendar'), {
   plugins: [dayGridPlugin, timeGridPlugin, interactionPlugin], initialView: preferences.defaultView, firstDay: preferences.firstDay,
+  locale: enGbLocale,
   weekends: preferences.weekends, eventTimeFormat: { hour: 'numeric', minute: '2-digit', hour12: preferences.hourCycle === '12' },
   slotLabelFormat: { hour: 'numeric', minute: '2-digit', hour12: preferences.hourCycle === '12' },
   height: '100%', nowIndicator: true, selectable: true,
@@ -304,9 +306,44 @@ $('#create-calendar-form').addEventListener('submit', async event => {
 })
 $('#create-calendar-form').elements.name.addEventListener('input', event => event.target.setCustomValidity(''))
 
-function localInput(date) {
+function nativeDateTimeValue(date) {
   const shifted = new Date(date.getTime() - date.getTimezoneOffset() * 60000)
   return shifted.toISOString().slice(0, 16)
+}
+
+function displayDateTime(date) {
+  const pad = number => String(number).padStart(2, '0')
+  return `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function parseDateTime(value) {
+  const match = /^(\d{2})\.(\d{2})\.(\d{4}) (\d{2}):(\d{2})$/.exec(value.trim())
+  if (!match) return null
+  const [, day, month, year, hour, minute] = match.map(Number)
+  if (year < 1) return null
+  const date = new Date(0)
+  date.setFullYear(year, month - 1, day)
+  date.setHours(hour, minute, 0, 0)
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day || date.getHours() !== hour || date.getMinutes() !== minute) return null
+  return date
+}
+
+for (const name of ['start', 'end']) {
+  const input = form.elements[name]
+  const picker = form.elements[`${name}Picker`]
+  input.addEventListener('input', () => {
+    input.setCustomValidity('')
+    const date = parseDateTime(input.value)
+    picker.value = date ? nativeDateTimeValue(date) : ''
+  })
+  picker.addEventListener('change', () => {
+    if (!picker.value) return
+    const date = new Date(picker.value)
+    if (!Number.isNaN(date.getTime())) {
+      input.value = displayDateTime(date)
+      input.setCustomValidity('')
+    }
+  })
 }
 
 function openEditor(event, date = new Date()) {
@@ -319,8 +356,13 @@ function openEditor(event, date = new Date()) {
     return
   }
   const start = event?.start || date
-  form.elements.start.value = localInput(start)
-  form.elements.end.value = localInput(event?.end || new Date(start.getTime() + 3600000))
+  const end = event?.end || new Date(start.getTime() + 3600000)
+  form.elements.start.value = displayDateTime(start)
+  form.elements.end.value = displayDateTime(end)
+  form.elements.startPicker.value = nativeDateTimeValue(start)
+  form.elements.endPicker.value = nativeDateTimeValue(end)
+  form.elements.start.setCustomValidity('')
+  form.elements.end.setCustomValidity('')
   if (event) {
     const component = new ICAL.Component(ICAL.parse(event.extendedProps.data)).getFirstSubcomponent('vevent')
     form.elements.summary.value = component.getFirstPropertyValue('summary') || ''
@@ -334,7 +376,8 @@ function openEditor(event, date = new Date()) {
 
 form.addEventListener('submit', async event => {
   event.preventDefault()
-  const start = new Date(form.elements.start.value), end = new Date(form.elements.end.value)
+  const start = parseDateTime(form.elements.start.value), end = parseDateTime(form.elements.end.value)
+  if (!start || !end) { $('#editor-error').textContent = 'Enter a valid date and time as DD.MM.YYYY HH:MM.'; return }
   if (end <= start) { $('#editor-error').textContent = 'The end must be after the start.'; return }
   try {
     const doc = selectedEvent ? new ICAL.Component(ICAL.parse(selectedEvent.extendedProps.data)) : new ICAL.Component(['vcalendar', [], []])
