@@ -129,3 +129,38 @@ input, select, textarea { background: var(--theme-surface); color: var(--theme-t
 #recurrence-details { display: grid; gap: 10px; }
 #recurrence-details[hidden], #repeat-until-label[hidden], #repeat-count-label[hidden] { display: none; }
 .recurrence-controls .repeat-toggle { display: flex; align-items: center; gap: 8px; }
+
+/* A quieter calendar grid, with hour guides and no half-hour rules. */
+.content { padding: 18px 24px 12px; }
+aside { padding: 20px 16px; border-right: 1px solid var(--theme-border); }
+aside .primary { border-radius: 22px; text-align: center; font-weight: 600; }
+#calendar .fc-toolbar { margin-bottom: 18px; }
+#calendar .fc-toolbar-title { font-size: 1.15rem; font-weight: 600; }
+#calendar .fc-button-primary { border-radius: 8px; font-size: .9rem; font-weight: 600; }
+#calendar .fc-button-group > .fc-button { border-radius: 0; }
+#calendar .fc-button-group > .fc-button:first-child { border-radius: 8px 0 0 8px; }
+#calendar .fc-button-group > .fc-button:last-child { border-radius: 0 8px 8px 0; }
+#calendar .fc-scrollgrid { border: 0; }
+#calendar .fc-scrollgrid-section > td, #calendar .fc-scrollgrid-section > th { border-left: 0; border-right: 0; }
+#calendar .fc-col-header-cell { border: 0; padding: 8px 0 12px; }
+#calendar .fc-col-header-cell-cushion { font-size: .9rem; font-weight: 600; }
+#calendar .fc-timegrid-slot { height: 30px; }
+#calendar .fc-timegrid-slot-minor { border-top: 0; }
+#calendar .fc-timegrid-slot-label { border: 0; color: var(--theme-muted); font-size: .75rem; }
+#calendar .fc-timegrid-slot-label-cushion { padding-right: 10px; }
+#calendar .fc-timegrid-slot-lane { border-color: color-mix(in srgb, var(--theme-border) 65%, transparent); }
+#calendar .fc-timegrid-col { border-color: color-mix(in srgb, var(--theme-border) 65%, transparent); }
+#calendar .fc-timegrid-event, #calendar .fc-daygrid-event { border-radius: 5px; }
+#calendar .fc-timegrid-event .fc-event-main { padding: 2px 4px; }
+#month-preview .fc-scrollgrid, #month-preview .fc-scrollgrid td, #month-preview .fc-scrollgrid th { border: 0; }
+#month-preview .fc-col-header-cell { color: var(--theme-muted); font-size: .7rem; }
+#month-preview .fc-daygrid-day-number { width: 100%; text-align: center; }
+#month-preview .fc-daygrid-day-top { justify-content: center; }
+#month-preview .fc-button-primary { background: transparent; color: var(--theme-text); }
+#month-preview .fc-toolbar { margin-bottom: 8px; }
+@media (max-width: 700px) {
+  .content { padding: 10px; }
+  aside { padding: 12px; }
+  #calendar .fc-toolbar { gap: 8px; }
+  #calendar .fc-toolbar-title { font-size: 1rem; }
+}
