@@ -581,14 +581,24 @@ let seriesTimezoneRestricted = false
 let seriesFloating = false
 
 function updateRecurrenceControls() {
-  const value = form.elements.recurrence.value
-  form.elements.repeatInterval.disabled = value === 'none' || value === 'custom'
-  form.elements.repeatCount.disabled = value === 'none' || value === 'custom'
-  $('#recurrence-note').textContent = value === 'custom'
+  const enabled = form.elements.repeatEnabled.checked
+  const custom = form.elements.recurrence.value === 'custom'
+  const end = form.elements.repeatEnd.value
+  $('#recurrence-details').hidden = !enabled
+  $('#repeat-until-label').hidden = end !== 'date' || custom
+  $('#repeat-count-label').hidden = end !== 'count' || custom
+  form.elements.recurrence.disabled = !enabled
+  form.elements.repeatInterval.disabled = !enabled || custom
+  form.elements.repeatEnd.disabled = !enabled || custom
+  form.elements.repeatUntil.disabled = !enabled || custom || end !== 'date'
+  form.elements.repeatUntil.required = enabled && !custom && end === 'date'
+  form.elements.repeatCount.disabled = !enabled || custom || end !== 'count'
+  form.elements.repeatCount.required = enabled && !custom && end === 'count'
+  $('#recurrence-note').textContent = custom
     ? 'This series has a custom recurrence rule. It will be preserved unless you choose another frequency.'
     : selectedEvent?.extendedProps.recurring ? 'Changes apply to the entire series.' : ''
 }
-for (const name of ['recurrence', 'repeatInterval', 'repeatCount']) {
+for (const name of ['repeatEnabled', 'recurrence', 'repeatInterval', 'repeatEnd', 'repeatUntil', 'repeatCount']) {
   form.elements[name].addEventListener('change', () => { recurrenceChanged = true; updateRecurrenceControls() })
 }
 
@@ -627,8 +637,14 @@ function openEditor(event, date = new Date(), selectedEnd = null) {
     seriesFloating = series.startDate.zone.tzid !== 'UTC' && !seriesTimezoneRestricted
     const rule = master.getFirstPropertyValue('rrule')?.toString() || ''
     const parsed = simpleRecurrence(rule)
+    form.elements.repeatEnabled.checked = true
     form.elements.recurrence.value = parsed ? parsed.frequency : 'custom'
-    if (parsed) { form.elements.repeatInterval.value = parsed.interval; form.elements.repeatCount.value = parsed.count }
+    if (parsed) {
+      form.elements.repeatInterval.value = parsed.interval
+      form.elements.repeatCount.value = parsed.count
+      form.elements.repeatEnd.value = parsed.count ? 'count' : parsed.until ? 'date' : 'never'
+      if (parsed.until) form.elements.repeatUntil.value = nativeDateValue(master.getFirstPropertyValue('rrule').until.toJSDate())
+    }
     $('#editor-title').textContent = 'Edit event series'
   }
   updateRecurrenceControls()
@@ -687,18 +703,27 @@ form.addEventListener('submit', async event => {
     }
     if (originalSeriesStart === null || seriesDatesChanged) {
       item.removeAllProperties('duration')
-      const floating = seriesFloating || (!selectedEvent && form.elements.recurrence.value !== 'none')
+      const floating = seriesFloating || (!selectedEvent && form.elements.repeatEnabled.checked)
       item.updatePropertyWithValue('dtstart', ICAL.Time.fromJSDate(start, !floating)); item.updatePropertyWithValue('dtend', ICAL.Time.fromJSDate(end, !floating))
     }
-    if (recurrenceChanged && form.elements.recurrence.value !== 'custom') {
+    if (recurrenceChanged && (!form.elements.repeatEnabled.checked || form.elements.recurrence.value !== 'custom')) {
       item.removeAllProperties('rrule')
       const frequency = form.elements.recurrence.value
-      if (frequency !== 'none') {
+      if (form.elements.repeatEnabled.checked) {
         const interval = Number(form.elements.repeatInterval.value)
-        const count = form.elements.repeatCount.value ? Number(form.elements.repeatCount.value) : null
+        const count = form.elements.repeatEnd.value === 'count' ? Number(form.elements.repeatCount.value) : null
         if (!Number.isInteger(interval) || interval < 1 || interval > 999 || (count !== null && (!Number.isInteger(count) || count < 1 || count > 99999))) throw new Error('Enter a valid recurrence interval and occurrence count')
         const rule = { freq: frequency, interval }
         if (count !== null) rule.count = count
+        if (form.elements.repeatEnd.value === 'date') {
+          const untilValue = form.elements.repeatUntil.value
+          if (!untilValue || untilValue < nativeDateValue(start)) throw new Error('The repetition end date must be on or after the start date')
+          if (seriesTimezoneRestricted) throw new Error('Edit the end date of this time-zone-based series in a CalDAV client')
+          const [year, month, day] = untilValue.split('-').map(Number)
+          const endOfDay = new Date(year, month - 1, day, 23, 59, 59)
+          const floating = seriesFloating || (!selectedEvent && form.elements.repeatEnabled.checked)
+          rule.until = ICAL.Time.fromJSDate(endOfDay, !floating)
+        }
         item.addPropertyWithValue('rrule', new ICAL.Recur(rule))
       }
     }
