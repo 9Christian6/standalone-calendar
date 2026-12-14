@@ -173,3 +173,8 @@ aside .primary { border-radius: 22px; text-align: center; font-weight: 600; }
 .topbar #disconnect { margin-left: 0; }
 .topbar .history-actions button:disabled { cursor: default; }
 @media (max-width: 500px) { .topbar { gap: 6px; padding: 0 8px; } .topbar button { padding: 8px; font-size: .8rem; } }
+
+#recurrence-fieldset[hidden], #scope-dates[hidden] { display: none; }
+#recurrence-scope-form .scope-choice { display: flex; align-items: center; gap: 8px; }
+#scope-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#scope-error { color: var(--theme-error); margin: 0; }

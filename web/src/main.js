@@ -7,6 +7,7 @@ import ICAL from 'ical.js'
 import './style.css'
 import { adjustedEndForStart, adjustedAllDayEnd, addCalendarDays } from './event-duration.js'
 import { simpleRecurrence } from './recurrence.js'
+import { applyScopedRecurrence } from './scoped-recurrence.js'
 import { appendHistory, changeHistory, completeHistory, historyTarget } from './history.js'
 
 const $ = selector => document.querySelector(selector)
@@ -217,14 +218,14 @@ async function getEvents(range, search = false) {
         const event = new ICAL.Event(masterComponent)
         for (const exception of subevents.filter(value => value.hasProperty('recurrence-id'))) event.relateException(new ICAL.Event(exception))
         const recurring = event.isRecurring()
-        const add = (start, end, source = masterComponent) => events.push({ ...eventColor(source, masterComponent), title: event.summary || '(No title)', start: start.toJSDate(), end: end.toJSDate(), allDay: start.isDate, editable: !recurring && !start.isDate, extendedProps: { href, etag, data, recurring, collection: collection.href, location: event.location || '', description: event.description || '' } })
+        const add = (start, end, source = masterComponent, occurrenceId = null) => events.push({ ...eventColor(source, masterComponent), title: source.getFirstPropertyValue('summary') ?? event.summary ?? '(No title)', start: start.toJSDate(), end: end.toJSDate(), allDay: start.isDate, editable: !recurring && !start.isDate, extendedProps: { href, etag, data, recurring, occurrenceId, eventColor: source.getFirstPropertyValue('color') ?? masterComponent.getFirstPropertyValue('color'), collection: collection.href, location: source.getFirstPropertyValue('location') ?? event.location ?? '', description: source.getFirstPropertyValue('description') ?? event.description ?? '' } })
         if (recurring && !search) {
           const iterator = event.iterator()
           let occurrence, count = 0
           while ((occurrence = iterator.next()) && count++ < 50000) {
             if (occurrence.toJSDate() >= range.end) break
             const details = event.getOccurrenceDetails(occurrence)
-            if (details.endDate.toJSDate() > range.start) add(details.startDate, details.endDate, details.item.component)
+            if (details.endDate.toJSDate() > range.start) add(details.startDate, details.endDate, details.item.component, occurrence.toString())
           }
         } else if (event.startDate && event.endDate) add(event.startDate, event.endDate)
       } catch (error) { console.error('Unable to display a calendar event', error) }
@@ -251,7 +252,7 @@ const calendar = new Calendar($('#calendar'), {
   },
   headerToolbar: { left: 'prev,next today', center: 'title', right: 'dayGridMonth,timeGridWeek,timeGridDay' },
   events: (range, success, failure) => getEvents(range).then(success).catch(error => { status.textContent = error.message; failure(error) }),
-  eventClick: info => openEditor(info.event)
+  eventClick: info => { if (info.event.extendedProps.recurring) chooseRecurrenceScope(info.event); else openEditor(info.event) }
 })
 calendar.render()
 monthPreview = new Calendar($('#month-preview'), {
@@ -693,8 +694,34 @@ function updateAllDayControls() {
 }
 form.elements.allDay.addEventListener('change', updateAllDayControls)
 
+let pendingScope = null
+let pendingScopedEvent = null
+const scopeDialog = $('#recurrence-scope-dialog')
+const scopeForm = $('#recurrence-scope-form')
+function chooseRecurrenceScope(event) {
+  pendingScopedEvent = event
+  scopeForm.reset()
+  scopeForm.elements.from.value = nativeDateValue(event.start)
+  scopeForm.elements.to.value = nativeDateValue(event.start)
+  $('#scope-dates').hidden = true
+  $('#scope-error').textContent = ''
+  scopeDialog.showModal()
+}
+scopeForm.addEventListener('change', () => { $('#scope-dates').hidden = scopeForm.elements.scope.value !== 'range' })
+$('#scope-cancel').addEventListener('click', () => scopeDialog.close())
+scopeForm.addEventListener('submit', event => {
+  event.preventDefault()
+  const scope = scopeForm.elements.scope.value
+  const from = scopeForm.elements.from.value, to = scopeForm.elements.to.value
+  if (scope === 'range' && (!from || !to || from > to)) { $('#scope-error').textContent = 'Choose a valid date range.'; return }
+  pendingScope = scope === 'series' ? null : { scope, from, to }
+  scopeDialog.close()
+  openEditor(pendingScopedEvent)
+})
+
 function openEditor(event, date = new Date(), selectedEnd = null, selectedAllDay = false) {
   selectedEvent = event
+  if (!event?.extendedProps.recurring) pendingScope = null
   form.reset(); $('#editor-error').textContent = ''
   eventColorChanged = false
   recurrenceChanged = false
@@ -708,7 +735,7 @@ function openEditor(event, date = new Date(), selectedEnd = null, selectedAllDay
   const allDay = event ? event.allDay : selectedAllDay
   form.elements.allDay.checked = allDay
   let end = event?.end || selectedEnd || (allDay ? addCalendarDays(start, 1) : new Date(start.getTime() + 3600000))
-  if (event?.extendedProps.recurring) {
+  if (event?.extendedProps.recurring && !pendingScope) {
     const doc = new ICAL.Component(ICAL.parse(event.extendedProps.data))
     const master = doc.getAllSubcomponents('vevent').find(item => !item.hasProperty('recurrence-id'))
     const series = new ICAL.Event(master)
@@ -730,6 +757,9 @@ function openEditor(event, date = new Date(), selectedEnd = null, selectedAllDay
     }
     $('#editor-title').textContent = 'Edit event series'
   }
+  $('#recurrence-fieldset').hidden = Boolean(pendingScope)
+  form.elements.allDay.disabled = Boolean(pendingScope)
+  if (pendingScope) $('#editor-title').textContent = 'Edit recurring event'
   updateRecurrenceControls()
   if (allDay) end = addCalendarDays(end, -1)
   form.elements.startDate.value = displayDateTime(start).slice(0, 10)
@@ -742,13 +772,14 @@ function openEditor(event, date = new Date(), selectedEnd = null, selectedAllDay
   for (const name of ['startDate', 'startTime', 'endDate', 'endTime']) form.elements[name].setCustomValidity('')
   if (event) {
     const component = new ICAL.Component(ICAL.parse(event.extendedProps.data)).getFirstSubcomponent('vevent')
-    const color = component.getFirstPropertyValue('color')
+    const source = pendingScope ? event.extendedProps : null
+    const color = source ? source.eventColor : component.getFirstPropertyValue('color')
     form.elements.colorEnabled.checked = Boolean(color)
     form.elements.eventColor.disabled = !color
     form.elements.eventColor.value = normalizeEventColor(color) || form.elements.eventColor.value
-    form.elements.summary.value = component.getFirstPropertyValue('summary') || ''
-    form.elements.location.value = component.getFirstPropertyValue('location') || ''
-    form.elements.description.value = component.getFirstPropertyValue('description') || ''
+    form.elements.summary.value = source ? event.title : component.getFirstPropertyValue('summary') || ''
+    form.elements.location.value = source ? source.location : component.getFirstPropertyValue('location') || ''
+    form.elements.description.value = source ? source.description : component.getFirstPropertyValue('description') || ''
     form.elements.calendar.value = event.extendedProps.collection
   }
   form.elements.calendar.disabled = Boolean(event)
@@ -777,6 +808,20 @@ form.addEventListener('submit', async event => {
   historyBusy = true; updateHistoryButtons()
   try {
     const doc = selectedEvent ? new ICAL.Component(ICAL.parse(selectedEvent.extendedProps.data)) : new ICAL.Component(['vcalendar', [], []])
+    if (pendingScope) {
+      const changes = {}
+      for (const name of ['summary', 'location', 'description']) {
+        const original = name === 'summary' ? selectedEvent.title : selectedEvent.extendedProps[name]
+        if (form.elements[name].value !== original) changes[name] = form.elements[name].value
+      }
+      if (eventColorChanged) changes.color = form.elements.colorEnabled.checked ? form.elements.eventColor.value : null
+      applyScopedRecurrence(doc, { ...pendingScope, occurrenceId: selectedEvent.extendedProps.occurrenceId, originalStart: selectedEvent.start, originalEnd: selectedEvent.end, start, end, allDay, changes })
+      const data = doc.toString()
+      const response = await request(selectedEvent.extendedProps.href, { method: 'PUT', headers: { 'Content-Type': 'text/calendar; charset=utf-8', 'If-Match': selectedEvent.extendedProps.etag }, body: data })
+      const message = await recordEventChange(selectedEvent.extendedProps.href, selectedEvent.extendedProps.data, data, response.headers.get('ETag'))
+      editor.close(); refreshCalendars(); status.textContent = message
+      return
+    }
     let item = doc.getFirstSubcomponent('vevent')
     if (!item) {
       doc.addPropertyWithValue('version', '2.0'); doc.addPropertyWithValue('prodid', '-//Standalone Calendar//EN')
