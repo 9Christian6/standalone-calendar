@@ -245,8 +245,8 @@ $('#search-form').addEventListener('submit', async event => {
       button.type = 'button'
       button.textContent = `${item.title} — ${displayDateTime(item.start)}${item.extendedProps.recurring ? ' (recurring)' : ''}`
       button.addEventListener('click', () => {
-        calendar.changeView('timeGridDay', item.start)
-        if (!item.allDay) {
+        calendar.gotoDate(item.start)
+        if (!item.allDay && calendar.view.type.startsWith('timeGrid')) {
           const hour = String(item.start.getHours()).padStart(2, '0')
           const minute = String(item.start.getMinutes()).padStart(2, '0')
           calendar.scrollToTime(`${hour}:${minute}:00`)
