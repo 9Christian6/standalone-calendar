@@ -9,6 +9,13 @@ pub struct CalendarQuery {
     pub time_end: Option<NaiveDate>,
 }
 
+pub struct CalendarSyncPage {
+    pub updated: Vec<(String, CalendarObject)>,
+    pub deleted: Vec<String>,
+    pub sync_token: i64,
+    pub truncated: bool,
+}
+
 #[async_trait]
 pub trait CalendarReadStore: Send + Sync + 'static {
     async fn get_calendar(
@@ -26,6 +33,24 @@ pub trait CalendarReadStore: Send + Sync + 'static {
         cal_id: &str,
         synctoken: i64,
     ) -> Result<(Vec<(String, CalendarObject)>, Vec<String>, i64), Error>;
+
+    async fn sync_changes_page(
+        &self,
+        principal: &str,
+        cal_id: &str,
+        synctoken: i64,
+        _limit: Option<u64>,
+        _initial_until: Option<i64>,
+    ) -> Result<CalendarSyncPage, Error> {
+        let (updated, deleted, sync_token) =
+            self.sync_changes(principal, cal_id, synctoken).await?;
+        Ok(CalendarSyncPage {
+            updated,
+            deleted,
+            sync_token,
+            truncated: false,
+        })
+    }
 
     /// Since the <calendar-query> rules are rather complex this function
     /// is only meant to do some prefiltering

@@ -343,7 +343,12 @@ form.addEventListener('submit', async event => {
       doc.addPropertyWithValue('version', '2.0'); doc.addPropertyWithValue('prodid', '-//Standalone Calendar//EN')
       item = new ICAL.Component('vevent'); doc.addSubcomponent(item)
       item.addPropertyWithValue('uid', newId()); item.addPropertyWithValue('dtstamp', ICAL.Time.fromJSDate(new Date(), true))
+    } else {
+      const sequence = item.getFirstPropertyValue('sequence')
+      item.updatePropertyWithValue('sequence', Number.isInteger(sequence) && sequence >= 0 ? sequence + 1 : 1)
+      item.updatePropertyWithValue('dtstamp', ICAL.Time.fromJSDate(new Date(), true))
     }
+    item.updatePropertyWithValue('last-modified', ICAL.Time.fromJSDate(new Date(), true))
     for (const name of ['summary', 'location', 'description']) item.updatePropertyWithValue(name, form.elements[name].value)
     item.updatePropertyWithValue('dtstart', ICAL.Time.fromJSDate(start, true)); item.updatePropertyWithValue('dtend', ICAL.Time.fromJSDate(end, true))
     const href = selectedEvent?.extendedProps.href || `${form.elements.calendar.value.replace(/\/?$/, '/')}${newId()}.ics`

@@ -11,26 +11,42 @@ use axum::{
     response::IntoResponse,
 };
 use calendar_multiget::{CalendarMultigetRequest, get_objects_calendar_multiget};
-use calendar_query::{CalendarQueryRequest, get_objects_calendar_query};
+use calendar_query::{CalendarQueryRequest, FilterElement, get_objects_calendar_query};
 use http::{StatusCode, Uri};
 use rustical_dav::{
     resource::{PrincipalUri, Resource},
     rfc_3986_percent_encode,
     xml::{
-        MultistatusElement, PropfindType, multistatus::ResponseElement,
-        sync_collection::SyncCollectionRequest,
+        MultistatusElement, PropfindType,
+        multistatus::ResponseElement,
+        sync_collection::{LimitElement, SyncLevel},
     },
 };
 use rustical_dav_push::DavPushStore;
 use rustical_ical::CalendarObject;
 use rustical_store::{CalendarStore, auth::Principal};
-use rustical_xml::{XmlDeserialize, XmlDocument};
+use rustical_xml::{XmlDeserialize, XmlDocument, XmlRootTag};
 use sync_collection::handle_sync_collection;
 use tracing::instrument;
 
 mod calendar_multiget;
 pub mod calendar_query;
 mod sync_collection;
+
+#[derive(XmlDeserialize, XmlRootTag, Clone, Debug, PartialEq)]
+#[xml(ns = "rustical_dav::namespace::NS_DAV", root = "sync-collection")]
+pub(crate) struct CalendarSyncCollectionRequest {
+    #[xml(ns = "rustical_dav::namespace::NS_DAV")]
+    pub sync_token: String,
+    #[xml(ns = "rustical_dav::namespace::NS_DAV")]
+    pub sync_level: SyncLevel,
+    #[xml(ns = "rustical_dav::namespace::NS_CALDAV")]
+    pub filter: Option<FilterElement>,
+    #[xml(ns = "rustical_dav::namespace::NS_DAV")]
+    pub limit: Option<LimitElement>,
+    #[xml(ns = "rustical_dav::namespace::NS_DAV", ty = "untagged")]
+    pub prop: PropfindType<CalendarObjectPropWrapperName>,
+}
 
 #[derive(XmlDeserialize, XmlDocument, Clone, Debug, PartialEq)]
 pub(crate) enum ReportRequest {
@@ -39,7 +55,7 @@ pub(crate) enum ReportRequest {
     #[xml(ns = "rustical_dav::namespace::NS_CALDAV")]
     CalendarQuery(CalendarQueryRequest),
     #[xml(ns = "rustical_dav::namespace::NS_DAV")]
-    SyncCollection(SyncCollectionRequest<CalendarObjectPropWrapperName>),
+    SyncCollection(CalendarSyncCollectionRequest),
 }
 
 impl ReportRequest {
@@ -47,7 +63,7 @@ impl ReportRequest {
         match &self {
             Self::CalendarMultiget(CalendarMultigetRequest { prop, .. })
             | Self::CalendarQuery(CalendarQueryRequest { prop, .. })
-            | Self::SyncCollection(SyncCollectionRequest { prop, .. }) => prop,
+            | Self::SyncCollection(CalendarSyncCollectionRequest { prop, .. }) => prop,
         }
     }
 }
@@ -184,6 +200,26 @@ mod tests {
     use rustical_ical::UtcDateTime;
     use rustical_xml::{NamespaceOwned, ValueDeserialize};
     use tower::ServiceExt;
+
+    #[test]
+    fn test_onecalendar_filtered_sync_request() {
+        let body = r#"<?xml version="1.0" encoding="utf-8"?>
+            <D:sync-collection xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">
+              <D:sync-token/>
+              <D:sync-level>1</D:sync-level>
+              <D:prop><D:getcontenttype/></D:prop>
+              <C:filter><C:comp-filter name="VCALENDAR"><C:comp-filter name="VEVENT"/></C:comp-filter></C:filter>
+              <D:limit><D:nresults>100</D:nresults></D:limit>
+            </D:sync-collection>"#;
+        let request = ReportRequest::parse_str(body).unwrap();
+        match request {
+            ReportRequest::SyncCollection(sync) => {
+                assert!(sync.filter.is_some());
+                assert_eq!(sync.limit.map(u64::from), Some(100));
+            }
+            _ => panic!("expected sync-collection request"),
+        }
+    }
 
     #[test]
     fn test_xml_calendar_data() {

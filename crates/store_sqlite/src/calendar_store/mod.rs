@@ -5,7 +5,9 @@ use caldata::parser::ParserError;
 use chrono::{DateTime, TimeDelta};
 use regex::Regex;
 use rustical_ical::{CalendarObject, CalendarObjectType};
-use rustical_store::calendar_store::{CalendarQuery, CalendarReadStore, CalendarWriteStore};
+use rustical_store::calendar_store::{
+    CalendarQuery, CalendarReadStore, CalendarSyncPage, CalendarWriteStore,
+};
 use rustical_store::synctoken::format_synctoken;
 use rustical_store::{
     Calendar, CalendarMetadata, CalendarStorePruneDeleted, CollectionMetadata, Error,
@@ -886,6 +888,73 @@ impl CalendarReadStore for SqliteCalendarStore {
         synctoken: i64,
     ) -> Result<(Vec<(String, CalendarObject)>, Vec<String>, i64), Error> {
         Self::sync_changes_impl(&self.db, principal, cal_id, synctoken, self.skip_broken).await
+    }
+
+    #[instrument]
+    async fn sync_changes_page(
+        &self,
+        principal: &str,
+        cal_id: &str,
+        synctoken: i64,
+        limit: Option<u64>,
+        initial_until: Option<i64>,
+    ) -> Result<CalendarSyncPage, Error> {
+        let Some(limit) = limit else {
+            let (updated, deleted, sync_token) =
+                self.sync_changes(principal, cal_id, synctoken).await?;
+            return Ok(CalendarSyncPage {
+                updated,
+                deleted,
+                sync_token,
+                truncated: false,
+            });
+        };
+        let limit = limit.clamp(1, 1000) as usize;
+        let mut transaction = self.db.begin().await.map_err(crate::Error::from)?;
+        let calendar = Self::get_calendar_impl(&mut *transaction, principal, cal_id, false).await?;
+        let mut changes: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT object_id, MAX(synctoken) AS revision FROM calendarobjectchangelog \
+             WHERE principal = ? AND cal_id = ? AND synctoken > ? \
+             GROUP BY object_id ORDER BY revision ASC LIMIT ?",
+        )
+        .bind(principal)
+        .bind(cal_id)
+        .bind(synctoken)
+        .bind((limit + 1) as i64)
+        .fetch_all(&mut *transaction)
+        .await
+        .map_err(crate::Error::from)?;
+        let truncated = changes.len() > limit;
+        changes.truncate(limit);
+        let sync_token = if truncated {
+            changes.last().expect("nonzero page size").1
+        } else {
+            calendar.synctoken
+        };
+        let mut updated = Vec::new();
+        let mut deleted = Vec::new();
+        for (object_id, revision) in changes {
+            match Self::get_object_impl(&mut *transaction, principal, cal_id, &object_id, false)
+                .await
+            {
+                Ok(object) => updated.push((object_id, object)),
+                Err(rustical_store::Error::NotFound)
+                    if initial_until.is_some_and(|snapshot| revision <= snapshot) =>
+                {
+                    ()
+                }
+                Err(rustical_store::Error::NotFound) => deleted.push(object_id),
+                Err(rustical_store::Error::IcalError(_)) if self.skip_broken => (),
+                Err(error) => return Err(error),
+            }
+        }
+        transaction.commit().await.map_err(crate::Error::from)?;
+        Ok(CalendarSyncPage {
+            updated,
+            deleted,
+            sync_token,
+            truncated,
+        })
     }
 
     fn is_read_only(&self, _cal_id: &str) -> bool {

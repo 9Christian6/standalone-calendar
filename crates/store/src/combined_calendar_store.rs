@@ -1,6 +1,6 @@
 use crate::{
     Calendar, CalendarStore, CalendarStorePruneDeleted,
-    calendar_store::{CalendarQuery, CalendarReadStore, CalendarWriteStore},
+    calendar_store::{CalendarQuery, CalendarReadStore, CalendarSyncPage, CalendarWriteStore},
 };
 use async_trait::async_trait;
 use rustical_ical::CalendarObject;
@@ -64,6 +64,19 @@ impl CalendarReadStore for CombinedCalendarStore {
     ) -> Result<(Vec<(String, CalendarObject)>, Vec<String>, i64), crate::Error> {
         self.store_for_id(cal_id)
             .sync_changes(principal, cal_id, synctoken)
+            .await
+    }
+
+    async fn sync_changes_page(
+        &self,
+        principal: &str,
+        cal_id: &str,
+        synctoken: i64,
+        limit: Option<u64>,
+        initial_until: Option<i64>,
+    ) -> Result<CalendarSyncPage, crate::Error> {
+        self.store_for_id(cal_id)
+            .sync_changes_page(principal, cal_id, synctoken, limit, initial_until)
             .await
     }
 

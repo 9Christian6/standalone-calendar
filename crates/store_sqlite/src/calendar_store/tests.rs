@@ -8,6 +8,87 @@ use crate::tests::{TestStoreContext, test_store_context};
 
 #[rstest]
 #[tokio::test]
+async fn test_sync_pages_preserve_changes(
+    #[from(test_store_context)]
+    #[future]
+    context: TestStoreContext,
+) {
+    let store = context.await.cal_store;
+    let principal = "user";
+    let cal_id = "paged";
+    store
+        .insert_calendar(Calendar {
+            id: cal_id.to_string(),
+            principal: principal.to_string(),
+            timezone_id: None,
+            meta: CalendarMetadata {
+                description: None,
+                order: 0,
+                color: None,
+                displayname: None,
+            },
+            deleted_at: None,
+            synctoken: 0,
+            push_topic: "test".to_string(),
+            components: vec![CalendarObjectType::Event],
+            subscription_url: None,
+        })
+        .await
+        .unwrap();
+    let template = CalendarObject::example_1();
+    for id in ["one", "two", "three", "four", "five"] {
+        let event =
+            CalendarObject::from_ics(template.get_ics().replace(template.get_uid(), id)).unwrap();
+        store
+            .put_object(principal, cal_id, id, event, true)
+            .await
+            .unwrap();
+    }
+    let first = store
+        .sync_changes_page(principal, cal_id, 0, Some(2), Some(5))
+        .await
+        .unwrap();
+    assert!(first.truncated);
+    assert_eq!(first.updated.len(), 2);
+    let mut ids: HashSet<String> = first.updated.into_iter().map(|(id, _)| id).collect();
+
+    // A concurrent edit must still be included on a later page.
+    let changed =
+        CalendarObject::from_ics(template.get_ics().replace(template.get_uid(), "one")).unwrap();
+    store
+        .put_object(principal, cal_id, "one", changed, true)
+        .await
+        .unwrap();
+    let mut token = first.sync_token;
+    loop {
+        let page = store
+            .sync_changes_page(principal, cal_id, token, Some(2), Some(5))
+            .await
+            .unwrap();
+        assert!(page.updated.len() + page.deleted.len() <= 2);
+        ids.extend(page.updated.into_iter().map(|(id, _)| id));
+        token = page.sync_token;
+        if !page.truncated {
+            break;
+        }
+    }
+    assert_eq!(ids.len(), 5);
+    assert_eq!(token, 6);
+    store
+        .delete_object(principal, cal_id, "three", false)
+        .await
+        .unwrap();
+    let page = store
+        .sync_changes_page(principal, cal_id, token, Some(2), None)
+        .await
+        .unwrap();
+    assert_eq!(page.deleted, vec!["three"]);
+    assert_eq!(page.sync_token, 7);
+    assert!(!page.truncated);
+}
+
+#[rstest]
+#[tokio::test]
 async fn test_sync_full(
     #[from(test_store_context)]
     #[future]
