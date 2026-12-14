@@ -244,7 +244,14 @@ $('#search-form').addEventListener('submit', async event => {
       const button = document.createElement('button')
       button.type = 'button'
       button.textContent = `${item.title} — ${displayDateTime(item.start)}${item.extendedProps.recurring ? ' (recurring)' : ''}`
-      button.addEventListener('click', () => calendar.gotoDate(item.start))
+      button.addEventListener('click', () => {
+        calendar.changeView('timeGridDay', item.start)
+        if (!item.allDay) {
+          const hour = String(item.start.getHours()).padStart(2, '0')
+          const minute = String(item.start.getMinutes()).padStart(2, '0')
+          calendar.scrollToTime(`${hour}:${minute}:00`)
+        }
+      })
       results.append(button)
     }
   } catch (error) { results.textContent = `Search failed: ${error.message}` }
