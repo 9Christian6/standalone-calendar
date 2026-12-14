@@ -178,3 +178,14 @@ aside .primary { border-radius: 22px; text-align: center; font-weight: 600; }
 #recurrence-scope-form .scope-choice { display: flex; align-items: center; gap: 8px; }
 #scope-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 #scope-error { color: var(--theme-error); margin: 0; }
+
+#recurrence-scope-dialog { width: min(440px, 95vw); padding: 24px; }
+#recurrence-scope-form { gap: 8px; }
+#recurrence-scope-form h2 { margin: 0; font-size: 1.2rem; }
+.scope-description { margin: 0 0 8px; color: var(--theme-muted); font-size: .9rem; }
+#recurrence-scope-form .scope-choice { padding: 10px 12px; border: 1px solid var(--theme-border); border-radius: 8px; cursor: pointer; }
+#recurrence-scope-form .scope-choice:has(input:checked) { border-color: var(--theme-accent); background: color-mix(in srgb, var(--theme-accent) 9%, var(--theme-surface)); }
+#recurrence-scope-form .scope-choice input { flex: 0 0 auto; width: auto; accent-color: var(--theme-accent); }
+#recurrence-scope-form .scope-choice span { display: grid; gap: 2px; }
+#recurrence-scope-form .scope-choice small { color: var(--theme-muted); font-weight: 400; }
+#scope-series[hidden] { display: none; }

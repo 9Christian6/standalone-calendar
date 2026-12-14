@@ -218,7 +218,7 @@ async function getEvents(range, search = false) {
         const event = new ICAL.Event(masterComponent)
         for (const exception of subevents.filter(value => value.hasProperty('recurrence-id'))) event.relateException(new ICAL.Event(exception))
         const recurring = event.isRecurring()
-        const add = (start, end, source = masterComponent, occurrenceId = null) => events.push({ ...eventColor(source, masterComponent), title: source.getFirstPropertyValue('summary') ?? event.summary ?? '(No title)', start: start.toJSDate(), end: end.toJSDate(), allDay: start.isDate, editable: !recurring && !start.isDate, extendedProps: { href, etag, data, recurring, occurrenceId, eventColor: source.getFirstPropertyValue('color') ?? masterComponent.getFirstPropertyValue('color'), collection: collection.href, location: source.getFirstPropertyValue('location') ?? event.location ?? '', description: source.getFirstPropertyValue('description') ?? event.description ?? '' } })
+        const add = (start, end, source = masterComponent, occurrenceId = null) => events.push({ ...eventColor(source, masterComponent), title: source.getFirstPropertyValue('summary') ?? event.summary ?? '(No title)', start: start.toJSDate(), end: end.toJSDate(), allDay: start.isDate, editable: !start.isDate, extendedProps: { href, etag, data, recurring, occurrenceId, eventColor: source.getFirstPropertyValue('color') ?? masterComponent.getFirstPropertyValue('color'), collection: collection.href, location: source.getFirstPropertyValue('location') ?? event.location ?? '', description: source.getFirstPropertyValue('description') ?? event.description ?? '' } })
         if (recurring && !search) {
           const iterator = event.iterator()
           let occurrence, count = 0
@@ -241,7 +241,7 @@ const calendar = new Calendar($('#calendar'), {
   weekends: preferences.weekends, eventTimeFormat: { hour: 'numeric', minute: '2-digit', hour12: preferences.hourCycle === '12' },
   slotLabelFormat: { hour: 'numeric', minute: '2-digit', hour12: preferences.hourCycle === '12' },
   height: '100%', nowIndicator: true, selectable: true, editable: true,
-  eventAllow: (dropInfo, event) => !dropInfo.allDay && !event.extendedProps.recurring && !event.allDay,
+  eventAllow: (dropInfo, event) => !dropInfo.allDay && !event.allDay,
   select: info => { openEditor(null, info.start, info.end, info.allDay); calendar.unselect() },
   eventDrop: saveEventDates, eventResize: saveEventDates,
   datesSet: info => {
@@ -326,6 +326,11 @@ $('#search-form').addEventListener('submit', async event => {
 })
 
 async function saveEventDates(info) {
+  if (info.event.extendedProps.recurring) {
+    if (historyBusy) { info.revert(); status.textContent = 'Wait for the current event change to finish.'; return }
+    chooseRecurrenceScope(info.event, info)
+    return
+  }
   if (historyBusy) { info.revert(); status.textContent = 'Wait for the current event change to finish.'; return }
   historyBusy = true; updateHistoryButtons()
   try {
@@ -696,28 +701,59 @@ form.elements.allDay.addEventListener('change', updateAllDayControls)
 
 let pendingScope = null
 let pendingScopedEvent = null
+let pendingDrag = null
 const scopeDialog = $('#recurrence-scope-dialog')
 const scopeForm = $('#recurrence-scope-form')
-function chooseRecurrenceScope(event) {
+function chooseRecurrenceScope(event, drag = null) {
   pendingScopedEvent = event
+  pendingDrag = drag
   scopeForm.reset()
-  scopeForm.elements.from.value = nativeDateValue(event.start)
-  scopeForm.elements.to.value = nativeDateValue(event.start)
+  const originalDate = drag ? drag.oldEvent.start : event.start
+  scopeForm.elements.from.value = nativeDateValue(originalDate)
+  scopeForm.elements.to.value = nativeDateValue(originalDate)
+  $('#scope-series').hidden = Boolean(drag)
+  scopeForm.elements.scope.value = 'one'
+  $('#recurrence-scope-title').textContent = drag ? 'Apply time change to' : 'Apply changes to'
+  scopeForm.querySelector('button[type=submit]').textContent = drag ? 'Apply' : 'Continue'
   $('#scope-dates').hidden = true
   $('#scope-error').textContent = ''
   scopeDialog.showModal()
 }
 scopeForm.addEventListener('change', () => { $('#scope-dates').hidden = scopeForm.elements.scope.value !== 'range' })
 $('#scope-cancel').addEventListener('click', () => scopeDialog.close())
+scopeDialog.addEventListener('close', () => {
+  if (pendingDrag) { pendingDrag.revert(); pendingDrag = null }
+})
 scopeForm.addEventListener('submit', event => {
   event.preventDefault()
   const scope = scopeForm.elements.scope.value
   const from = scopeForm.elements.from.value, to = scopeForm.elements.to.value
   if (scope === 'range' && (!from || !to || from > to)) { $('#scope-error').textContent = 'Choose a valid date range.'; return }
+  const drag = pendingDrag
+  pendingDrag = null
   pendingScope = scope === 'series' ? null : { scope, from, to }
   scopeDialog.close()
-  openEditor(pendingScopedEvent)
+  if (drag) saveRecurringDrag(drag, pendingScope)
+  else openEditor(pendingScopedEvent)
 })
+
+async function saveRecurringDrag(info, scope) {
+  if (historyBusy) { info.revert(); status.textContent = 'Wait for the current event change to finish.'; return }
+  historyBusy = true; updateHistoryButtons()
+  try {
+    const event = info.event
+    if (!event.extendedProps.etag) throw new Error('The server did not provide an event version')
+    const doc = new ICAL.Component(ICAL.parse(event.extendedProps.data))
+    applyScopedRecurrence(doc, { ...scope, occurrenceId: event.extendedProps.occurrenceId, originalStart: info.oldEvent.start, originalEnd: info.oldEvent.end, start: event.start, end: event.end, allDay: event.allDay, changes: {} })
+    const data = doc.toString()
+    const response = await request(event.extendedProps.href, { method: 'PUT', headers: { 'Content-Type': 'text/calendar; charset=utf-8', 'If-Match': event.extendedProps.etag }, body: data })
+    status.textContent = await recordEventChange(event.extendedProps.href, event.extendedProps.data, data, response.headers.get('ETag'))
+    refreshCalendars()
+  } catch (error) {
+    info.revert()
+    status.textContent = `Could not update recurring event: ${error.message}`
+  } finally { historyBusy = false; updateHistoryButtons() }
+}
 
 function openEditor(event, date = new Date(), selectedEnd = null, selectedAllDay = false) {
   selectedEvent = event

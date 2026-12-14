@@ -37,3 +37,11 @@ test('does not silently overwrite later exceptions when editing following events
   applyScopedRecurrence(doc, { ...options, scope: 'one' })
   assert.throws(() => applyScopedRecurrence(doc, { ...options, scope: 'following' }), /existing exceptions/)
 })
+
+test('resizes selected occurrence without changing other durations', () => {
+  const doc = make()
+  applyScopedRecurrence(doc, { ...options, scope: 'one', start: options.originalStart, end: new Date('2026-01-02T12:30:00Z'), changes: {} })
+  const exception = doc.getAllSubcomponents('vevent').find(item => item.hasProperty('recurrence-id'))
+  assert.equal(new ICAL.Event(exception).endDate.toJSDate().toISOString(), '2026-01-02T12:30:00.000Z')
+  assert.deepEqual(events(doc).map(x => x.title), Array(5).fill('Original'))
+})
