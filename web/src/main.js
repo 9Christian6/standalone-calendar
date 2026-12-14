@@ -14,6 +14,7 @@ const settings = $('#settings')
 const preferencesForm = $('#preferences-form')
 const settingsMessage = $('#settings-message')
 const credentials = JSON.parse(sessionStorage.getItem('calendarCredentials') || 'null')
+const themeDefaults = { blue: '#0077b8', violet: '#7048a5', forest: '#26734d', dark: '#246eb5' }
 const defaultPreferences = { theme: 'blue', defaultView: 'timeGridWeek', firstDay: 1, hourCycle: '24', weekends: true }
 let preferences
 try {
@@ -25,11 +26,33 @@ if (!['timeGridWeek', 'dayGridMonth', 'timeGridDay'].includes(preferences.defaul
 if (![0, 1, 6].includes(preferences.firstDay)) preferences.firstDay = defaultPreferences.firstDay
 if (!['12', '24'].includes(preferences.hourCycle)) preferences.hourCycle = defaultPreferences.hourCycle
 if (typeof preferences.weekends !== 'boolean') preferences.weekends = defaultPreferences.weekends
-if (!['blue', 'violet', 'forest', 'dark'].includes(preferences.theme)) preferences.theme = defaultPreferences.theme
-document.documentElement.dataset.theme = preferences.theme
+if (!Object.hasOwn(themeDefaults, preferences.theme)) preferences.theme = defaultPreferences.theme
+const savedColors = preferences.themeColors
+preferences.themeColors = {}
+if (savedColors && typeof savedColors === 'object' && !Array.isArray(savedColors)) {
+  for (const theme of Object.keys(themeDefaults)) {
+    if (typeof savedColors[theme] === 'string' && /^#[0-9a-f]{6}$/i.test(savedColors[theme])) {
+      preferences.themeColors[theme] = savedColors[theme].toLowerCase()
+    }
+  }
+}
+
+function applyTheme(theme, colors) {
+  const color = colors[theme] || themeDefaults[theme]
+  const channels = [1, 3, 5].map(index => parseInt(color.slice(index, index + 2), 16) / 255)
+  const linear = channels.map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+  const luminance = linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722
+  const foreground = (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) ? '#000000' : '#ffffff'
+  document.documentElement.dataset.theme = theme
+  document.documentElement.style.setProperty('--theme-accent', color)
+  document.documentElement.style.setProperty('--theme-on-accent', foreground)
+}
+
+applyTheme(preferences.theme, preferences.themeColors)
 let auth = credentials
 let collections = []
 let selectedEvent = null
+let draftThemeColors = {}
 
 function authorization() {
   return `Basic ${btoa(unescape(encodeURIComponent(`${auth.username}:${auth.token}`)))}`
@@ -207,7 +230,9 @@ function renderSettingsCalendars() {
 }
 
 $('#open-settings').addEventListener('click', () => {
+  draftThemeColors = { ...preferences.themeColors }
   preferencesForm.elements.theme.value = preferences.theme
+  updateThemeColorControls()
   preferencesForm.elements.defaultView.value = preferences.defaultView
   preferencesForm.elements.firstDay.value = String(preferences.firstDay)
   preferencesForm.elements.hourCycle.value = preferences.hourCycle
@@ -220,11 +245,38 @@ $('#open-settings').addEventListener('click', () => {
   settings.showModal()
 })
 $('#close-settings').addEventListener('click', () => settings.close())
+function updateThemeColorControls() {
+  const theme = preferencesForm.elements.theme.value
+  const color = draftThemeColors[theme] || themeDefaults[theme]
+  preferencesForm.elements.themeColorPicker.value = color
+  preferencesForm.elements.themeColorHex.value = color
+  preferencesForm.elements.themeColorHex.setCustomValidity('')
+}
+
+preferencesForm.elements.theme.addEventListener('change', updateThemeColorControls)
+preferencesForm.elements.themeColorPicker.addEventListener('input', event => {
+  const color = event.target.value.toLowerCase()
+  draftThemeColors[preferencesForm.elements.theme.value] = color
+  preferencesForm.elements.themeColorHex.value = color
+  preferencesForm.elements.themeColorHex.setCustomValidity('')
+})
+preferencesForm.elements.themeColorHex.addEventListener('input', event => {
+  const color = event.target.value.trim()
+  event.target.setCustomValidity(/^#[0-9a-f]{6}$/i.test(color) ? '' : 'Enter a hex color in the form #RRGGBB.')
+  if (event.target.validity.valid) {
+    draftThemeColors[preferencesForm.elements.theme.value] = color.toLowerCase()
+    preferencesForm.elements.themeColorPicker.value = color
+  }
+})
+$('#reset-theme-color').addEventListener('click', () => {
+  delete draftThemeColors[preferencesForm.elements.theme.value]
+  updateThemeColorControls()
+})
 preferencesForm.addEventListener('submit', event => {
   event.preventDefault()
-  preferences = { theme: preferencesForm.elements.theme.value, defaultView: preferencesForm.elements.defaultView.value, firstDay: Number(preferencesForm.elements.firstDay.value), hourCycle: preferencesForm.elements.hourCycle.value, weekends: preferencesForm.elements.weekends.checked }
+  preferences = { theme: preferencesForm.elements.theme.value, themeColors: { ...draftThemeColors }, defaultView: preferencesForm.elements.defaultView.value, firstDay: Number(preferencesForm.elements.firstDay.value), hourCycle: preferencesForm.elements.hourCycle.value, weekends: preferencesForm.elements.weekends.checked }
   localStorage.setItem('calendarPreferences', JSON.stringify(preferences))
-  document.documentElement.dataset.theme = preferences.theme
+  applyTheme(preferences.theme, preferences.themeColors)
   calendar.setOption('firstDay', preferences.firstDay)
   calendar.setOption('weekends', preferences.weekends)
   calendar.setOption('eventTimeFormat', { hour: 'numeric', minute: '2-digit', hour12: preferences.hourCycle === '12' })

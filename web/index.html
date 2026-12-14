@@ -13,6 +13,12 @@
     <div class="settings-body">
       <section><h3>Display</h3><form id="preferences-form">
         <label>Color theme<select name="theme"><option value="blue">Blue</option><option value="violet">Violet</option><option value="forest">Forest</option><option value="dark">Dark</option></select></label>
+        <div class="theme-color-controls">
+          <label>Theme color<input name="themeColorPicker" type="color" value="#0077b8"></label>
+          <label>Hex color<input name="themeColorHex" type="text" value="#0077b8" pattern="#[0-9a-fA-F]{6}" maxlength="7" required spellcheck="false" aria-describedby="theme-color-help"></label>
+          <button type="button" id="reset-theme-color">Use default color</button>
+        </div>
+        <p id="theme-color-help">Choose a color or enter a six-digit hex value, such as #0077b8. Each theme has its own color.</p>
         <label>Default view<select name="defaultView"><option value="timeGridWeek">Week</option><option value="dayGridMonth">Month</option><option value="timeGridDay">Day</option></select></label>
         <label>First day of week<select name="firstDay"><option value="1">Monday</option><option value="0">Sunday</option><option value="6">Saturday</option></select></label>
         <label>Time format<select name="hourCycle"><option value="24">24-hour</option><option value="12">12-hour</option></select></label>

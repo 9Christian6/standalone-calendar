@@ -23,6 +23,7 @@ button:disabled { opacity:.55; cursor:wait}
 
 :root {
   --theme-accent: #0077b8;
+  --theme-on-accent: #fff;
   --theme-surface: #fff;
   --theme-sidebar: #f6f7f8;
   --theme-text: #222;
@@ -33,15 +34,15 @@ button:disabled { opacity:.55; cursor:wait}
   --fc-border-color: var(--theme-border);
   --fc-page-bg-color: var(--theme-surface);
   --fc-neutral-bg-color: var(--theme-sidebar);
-  --fc-today-bg-color: rgba(0, 130, 201, .09);
+  --fc-today-bg-color: color-mix(in srgb, var(--theme-accent) 10%, transparent);
   --fc-event-bg-color: var(--theme-accent);
   --fc-event-border-color: var(--theme-accent);
-  --fc-event-text-color: #fff;
+  --fc-event-text-color: var(--theme-on-accent);
   color-scheme: light;
 }
 
-:root[data-theme="violet"] { --theme-accent: #7048a5; --fc-today-bg-color: rgba(112, 72, 165, .1); }
-:root[data-theme="forest"] { --theme-accent: #26734d; --fc-today-bg-color: rgba(38, 115, 77, .1); }
+:root[data-theme="violet"] { --theme-accent: #7048a5; }
+:root[data-theme="forest"] { --theme-accent: #26734d; }
 :root[data-theme="dark"] {
   --theme-accent: #246eb5;
   --theme-surface: #20262d;
@@ -51,13 +52,13 @@ button:disabled { opacity:.55; cursor:wait}
   --theme-button: #35414c;
   --theme-border: #53606c;
   --theme-error: #ffaaa8;
-  --fc-today-bg-color: rgba(106, 175, 240, .13);
   --fc-neutral-text-color: #bec8d2;
   color-scheme: dark;
 }
 
 body, dialog { color: var(--theme-text); background: var(--theme-surface); }
-.topbar, .primary { background: var(--theme-accent); color: #fff; }
+.topbar, .primary { background: var(--theme-accent); color: var(--theme-on-accent); }
+.topbar button { color: var(--theme-on-accent); border-color: var(--theme-on-accent); }
 aside { background: var(--theme-sidebar); }
 button { background: var(--theme-button); color: var(--theme-text); }
 .settings-link { background: transparent; color: var(--theme-muted); }
@@ -66,6 +67,11 @@ button { background: var(--theme-button); color: var(--theme-text); }
 input, select, textarea { background: var(--theme-surface); color: var(--theme-text); border-color: var(--theme-border); }
 #settings .settings-heading, #settings section { border-color: var(--theme-border); }
 .fc .fc-button-primary { background: var(--theme-button); color: var(--theme-text); }
-.fc .fc-button-primary:not(:disabled).fc-button-active, .fc .fc-button-primary:hover { background: var(--theme-accent); color: #fff; }
+.fc .fc-button-primary:not(:disabled).fc-button-active, .fc .fc-button-primary:hover { background: var(--theme-accent); color: var(--theme-on-accent); }
 .fc .fc-col-header-cell-cushion, .fc .fc-daygrid-day-number { color: var(--theme-text); }
+
+.theme-color-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.theme-color-controls input[type="color"] { width: 58px; height: 40px; padding: 3px; cursor: pointer; }
+.theme-color-controls input[type="text"] { width: 110px; font-family: monospace; }
+#theme-color-help { margin: 0; }
 
