@@ -238,6 +238,12 @@ let monthPreview
 const calendar = new Calendar($('#calendar'), {
   plugins: [dayGridPlugin, timeGridPlugin, interactionPlugin], initialView: preferences.defaultView, firstDay: preferences.firstDay,
   locale: enGbLocale,
+  views: { timeGridWeek: { dayHeaderContent: ({ date }) => {
+    const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'short' }).format(date)
+    const day = String(date.getDate()).padStart(2, '0')
+    const month = String(date.getMonth() + 1).padStart(2, '0')
+    return `${weekday} ${day}.${month}`
+  } } },
   weekends: preferences.weekends, eventTimeFormat: { hour: 'numeric', minute: '2-digit', hour12: preferences.hourCycle === '12' },
   slotLabelFormat: { hour: 'numeric', minute: '2-digit', hour12: preferences.hourCycle === '12' },
   height: '100%', nowIndicator: true, selectable: true, editable: true,
