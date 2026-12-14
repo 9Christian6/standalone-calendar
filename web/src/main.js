@@ -8,6 +8,7 @@ import './style.css'
 import { adjustedEndForStart, adjustedAllDayEnd, addCalendarDays } from './event-duration.js'
 import { simpleRecurrence } from './recurrence.js'
 import { applyScopedRecurrence } from './scoped-recurrence.js'
+import { syncedEventColor, oneCalendarColorChanges } from './onecalendar-colors.js'
 import { appendHistory, changeHistory, completeHistory, historyTarget } from './history.js'
 
 const $ = selector => document.querySelector(selector)
@@ -189,9 +190,14 @@ function normalizeEventColor(value) {
   return /^#[0-9a-f]{6}$/i.test(normalized) ? normalized : null
 }
 
+function componentColor(component, fallback) {
+  const value = name => component.getFirstPropertyValue(name) ?? fallback?.getFirstPropertyValue(name)
+  return syncedEventColor(value('color'), value('x-onecal-categoryid'), value('x-rustical-onecal-categoryid'))
+}
+
 function eventColor(component, fallback) {
   if (!preferences.eventColors) return {}
-  const normalized = normalizeEventColor(component.getFirstPropertyValue('color') ?? fallback?.getFirstPropertyValue('color'))
+  const normalized = normalizeEventColor(componentColor(component, fallback))
   if (!normalized) return {}
   const channels = [1, 3, 5].map(index => parseInt(normalized.slice(index, index + 2), 16) / 255)
   const linear = channels.map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
@@ -218,7 +224,7 @@ async function getEvents(range, search = false) {
         const event = new ICAL.Event(masterComponent)
         for (const exception of subevents.filter(value => value.hasProperty('recurrence-id'))) event.relateException(new ICAL.Event(exception))
         const recurring = event.isRecurring()
-        const add = (start, end, source = masterComponent, occurrenceId = null) => events.push({ ...eventColor(source, masterComponent), title: source.getFirstPropertyValue('summary') ?? event.summary ?? '(No title)', start: start.toJSDate(), end: end.toJSDate(), allDay: start.isDate, editable: !start.isDate, extendedProps: { href, etag, data, recurring, occurrenceId, eventColor: source.getFirstPropertyValue('color') ?? masterComponent.getFirstPropertyValue('color'), collection: collection.href, location: source.getFirstPropertyValue('location') ?? event.location ?? '', description: source.getFirstPropertyValue('description') ?? event.description ?? '' } })
+        const add = (start, end, source = masterComponent, occurrenceId = null) => events.push({ ...eventColor(source, masterComponent), title: source.getFirstPropertyValue('summary') ?? event.summary ?? '(No title)', start: start.toJSDate(), end: end.toJSDate(), allDay: start.isDate, editable: !start.isDate, extendedProps: { href, etag, data, recurring, occurrenceId, eventColor: componentColor(source, masterComponent), collection: collection.href, location: source.getFirstPropertyValue('location') ?? event.location ?? '', description: source.getFirstPropertyValue('description') ?? event.description ?? '' } })
         if (recurring && !search) {
           const iterator = event.iterator()
           let occurrence, count = 0
@@ -497,6 +503,48 @@ preferencesForm.addEventListener('submit', event => {
   refreshCalendars()
   settingsMessage.textContent = 'Display settings saved in this browser.'
 })
+$('#sync-existing-colors').addEventListener('click', async event => {
+  if (historyBusy) { settingsMessage.textContent = 'Wait for the current event change to finish.'; return }
+  historyBusy = true; updateHistoryButtons()
+  const button = event.currentTarget
+  button.disabled = true
+  let updated = 0, failed = 0, historyWarnings = 0
+  try {
+    settingsMessage.textContent = 'Finding colored events…'
+    const events = await getEvents(null, true)
+    for (const event of events) {
+      const { href, etag, data } = event.extendedProps
+      try {
+        const doc = new ICAL.Component(ICAL.parse(data))
+        let changed = false
+        for (const item of doc.getAllSubcomponents('vevent')) {
+          if (item.hasProperty('x-onecal-categoryid')) continue
+          const color = normalizeEventColor(item.getFirstPropertyValue('color'))
+          if (!color) continue
+          const properties = oneCalendarColorChanges(color)
+          item.updatePropertyWithValue('x-onecal-categoryid', properties['x-onecal-categoryid'])
+          item.updatePropertyWithValue('x-rustical-onecal-categoryid', properties['x-rustical-onecal-categoryid'])
+          const sequence = item.getFirstPropertyValue('sequence')
+          item.updatePropertyWithValue('sequence', Number.isInteger(sequence) && sequence >= 0 ? sequence + 1 : 1)
+          item.updatePropertyWithValue('dtstamp', ICAL.Time.fromJSDate(new Date(), true))
+          item.updatePropertyWithValue('last-modified', ICAL.Time.fromJSDate(new Date(), true))
+          changed = true
+        }
+        if (!changed) continue
+        if (!etag) throw new Error('Missing event version')
+        const updatedData = doc.toString()
+        const response = await request(href, { method: 'PUT', headers: { 'Content-Type': 'text/calendar; charset=utf-8', 'If-Match': etag }, body: updatedData })
+        if (await recordEventChange(href, data, updatedData, response.headers.get('ETag'))) historyWarnings++
+        updated++
+        settingsMessage.textContent = `Updated ${updated} calendar item${updated === 1 ? '' : 's'}…`
+      } catch (error) { failed++; console.error('Unable to sync an event color', error) }
+    }
+    refreshCalendars()
+    settingsMessage.textContent = `Updated ${updated} calendar item${updated === 1 ? '' : 's'}.${failed ? ` ${failed} could not be updated; refresh and try again.` : ''}${historyWarnings ? ' Some updates could not be added to undo history.' : ''} Refresh OneCalendar to synchronize.`
+  } catch (error) { settingsMessage.textContent = `Color sync failed: ${error.message}` }
+  finally { button.disabled = false; historyBusy = false; updateHistoryButtons() }
+})
+
 $('#create-calendar-form').addEventListener('submit', async event => {
   event.preventDefault()
   const name = event.target.elements.name.value.trim()
@@ -815,7 +863,7 @@ function openEditor(event, date = new Date(), selectedEnd = null, selectedAllDay
   if (event) {
     const component = new ICAL.Component(ICAL.parse(event.extendedProps.data)).getFirstSubcomponent('vevent')
     const source = pendingScope ? event.extendedProps : null
-    const color = source ? source.eventColor : component.getFirstPropertyValue('color')
+    const color = source ? source.eventColor : componentColor(component)
     form.elements.colorEnabled.checked = Boolean(color)
     form.elements.eventColor.disabled = !color
     form.elements.eventColor.value = normalizeEventColor(color) || form.elements.eventColor.value
@@ -856,7 +904,7 @@ form.addEventListener('submit', async event => {
         const original = name === 'summary' ? selectedEvent.title : selectedEvent.extendedProps[name]
         if (form.elements[name].value !== original) changes[name] = form.elements[name].value
       }
-      if (eventColorChanged) changes.color = form.elements.colorEnabled.checked ? form.elements.eventColor.value : null
+      if (eventColorChanged) Object.assign(changes, oneCalendarColorChanges(form.elements.colorEnabled.checked ? form.elements.eventColor.value : null))
       applyScopedRecurrence(doc, { ...pendingScope, occurrenceId: selectedEvent.extendedProps.occurrenceId, originalStart: selectedEvent.start, originalEnd: selectedEvent.end, start, end, allDay, changes })
       const data = doc.toString()
       const response = await request(selectedEvent.extendedProps.href, { method: 'PUT', headers: { 'Content-Type': 'text/calendar; charset=utf-8', 'If-Match': selectedEvent.extendedProps.etag }, body: data })
@@ -877,8 +925,10 @@ form.addEventListener('submit', async event => {
     item.updatePropertyWithValue('last-modified', ICAL.Time.fromJSDate(new Date(), true))
     for (const name of ['summary', 'location', 'description']) item.updatePropertyWithValue(name, form.elements[name].value)
     if (eventColorChanged) {
-      if (form.elements.colorEnabled.checked) item.updatePropertyWithValue('color', form.elements.eventColor.value)
-      else item.removeAllProperties('color')
+      for (const [name, value] of Object.entries(oneCalendarColorChanges(form.elements.colorEnabled.checked ? form.elements.eventColor.value : null))) {
+        if (value) item.updatePropertyWithValue(name, value)
+        else item.removeAllProperties(name)
+      }
     }
     if (originalSeriesStart === null || seriesDatesChanged) {
       item.removeAllProperties('duration')

@@ -189,3 +189,6 @@ aside .primary { border-radius: 22px; text-align: center; font-weight: 600; }
 #recurrence-scope-form .scope-choice span { display: grid; gap: 2px; }
 #recurrence-scope-form .scope-choice small { color: var(--theme-muted); font-weight: 400; }
 #scope-series[hidden] { display: none; }
+
+.color-sync { margin-top: 16px; }
+.color-sync p { margin-bottom: 0; }
