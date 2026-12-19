@@ -25,3 +25,11 @@ Display settings can optionally use iCalendar event `COLOR` properties. Events w
 Undo and redo in the top bar cover event creation, editing, movement, resizing and deletion from this browser. The browser stores event snapshots locally, with a rolling limit of 10 MiB across accounts; older changes are removed first. History is local to this browser and is removed when its site data is cleared. Calendar settings and calendar creation or renaming are not included. Undo and redo use event version checks and may fail if the server forbids deletion or another client changed an event.
 
 The event options menu can start a desktop countdown to the selected occurrence using `~/Bin/timer.py`. The timer runs on the computer hosting RustiCal, shows in Polybar, and uses the event title as its alert message. The server process needs access to that script and the user’s desktop session.
+
+## OneCalendar on Android
+
+With OneCalendar 10.110.7, a large first sync can leave recent events missing even after the sync indicator disappears. In testing, each **Menu → Sync** fetched one page of up to 100 changes. Pages follow the server's change history, so a partially loaded calendar can have gaps on any date.
+
+Keep the account enabled and the server reachable. If using Tailscale, keep both devices connected. Run **Sync** again after each transfer finishes and check for a recently created event in the same calendar. Each run resumes from the saved sync token. Removing and adding the account again can restart the download.
+
+RustiCal sends the continuation token and a 507 status on the calendar URL inside a successful 207 response, as specified by [RFC 6578 §3.6](https://www.rfc-editor.org/rfc/rfc6578.html#section-3.6). This version of OneCalendar skips the calendar URL before checking that status. It saves the token but waits for another sync to request the next page. A large backlog of edits can have the same effect.
