@@ -7,6 +7,7 @@ import ICAL from 'ical.js'
 import './style.css'
 import { adjustedEndForStart, adjustedAllDayEnd, addCalendarDays } from './event-duration.js'
 import { simpleRecurrence } from './recurrence.js'
+import { copyEventCalendar } from './copy-event.js'
 import { applyScopedRecurrence } from './scoped-recurrence.js'
 import { syncedEventColor, oneCalendarColorChanges } from './onecalendar-colors.js'
 import { appendHistory, changeHistory, completeHistory, historyTarget } from './history.js'
@@ -264,7 +265,7 @@ const calendar = new Calendar($('#calendar'), {
   },
   headerToolbar: { left: 'prev,next today', center: 'title', right: 'dayGridMonth,timeGridWeek,timeGridDay' },
   events: (range, success, failure) => getEvents(range).then(success).catch(error => { status.textContent = error.message; failure(error) }),
-  eventClick: info => { if (info.event.extendedProps.recurring) chooseRecurrenceScope(info.event); else openEditor(info.event) }
+  eventClick: info => openEventMenu(info.event)
 })
 calendar.render()
 monthPreview = new Calendar($('#month-preview'), {
@@ -753,6 +754,29 @@ function updateAllDayControls() {
 }
 form.elements.allDay.addEventListener('change', updateAllDayControls)
 
+let menuEvent = null
+let copyDraft = null
+const eventMenu = $('#event-menu')
+function openEventMenu(event) {
+  menuEvent = event
+  $('#event-menu-name').textContent = event.title
+  $('#event-menu-copy').textContent = event.extendedProps.recurring ? '⧉ Copy event series' : '⧉ Copy event'
+  eventMenu.showModal()
+}
+$('#event-menu-close').addEventListener('click', () => eventMenu.close())
+$('#event-menu-edit').addEventListener('click', () => {
+  const event = menuEvent
+  eventMenu.close()
+  if (event.extendedProps.recurring) chooseRecurrenceScope(event)
+  else openEditor(event)
+})
+$('#event-menu-copy').addEventListener('click', () => {
+  const event = menuEvent
+  eventMenu.close()
+  pendingScope = null
+  openEditor(event, undefined, null, false, true)
+})
+
 let pendingScope = null
 let pendingScopedEvent = null
 let pendingDrag = null
@@ -809,7 +833,8 @@ async function saveRecurringDrag(info, scope) {
   } finally { historyBusy = false; updateHistoryButtons() }
 }
 
-function openEditor(event, date = new Date(), selectedEnd = null, selectedAllDay = false) {
+function openEditor(event, date = new Date(), selectedEnd = null, selectedAllDay = false, copying = false) {
+  copyDraft = copying ? { data: event.extendedProps.data, uid: newId() } : null
   selectedEvent = event
   if (!event?.extendedProps.recurring) pendingScope = null
   form.reset(); $('#editor-error').textContent = ''
@@ -872,7 +897,17 @@ function openEditor(event, date = new Date(), selectedEnd = null, selectedAllDay
     form.elements.description.value = source ? source.description : component.getFirstPropertyValue('description') || ''
     form.elements.calendar.value = event.extendedProps.collection
   }
-  form.elements.calendar.disabled = Boolean(event)
+  if (copying) {
+    copyDraft.start = eventDateTime('start')
+    const displayedEnd = eventDateTime('end')
+    copyDraft.end = form.elements.allDay.checked ? addCalendarDays(displayedEnd, 1) : displayedEnd
+    copyDraft.allDay = form.elements.allDay.checked
+    copyDraft.fields = Object.fromEntries(['summary', 'location', 'description'].map(name => [name, form.elements[name].value]))
+    selectedEvent = null
+    $('#editor-title').textContent = event.extendedProps.recurring ? 'Copy event series' : 'Copy event'
+    $('#delete-event').hidden = true
+  }
+  form.elements.calendar.disabled = Boolean(event) && !copying
   editor.showModal()
 }
 
@@ -883,7 +918,8 @@ form.addEventListener('submit', async event => {
   const end = allDay && displayedEnd ? addCalendarDays(displayedEnd, 1) : displayedEnd
   if (!start || !end) { $('#editor-error').textContent = allDay ? 'Enter valid dates as DD.MM.YYYY.' : 'Enter a valid date and time as DD.MM.YYYY HH:MM.'; return }
   if (end <= start) { $('#editor-error').textContent = 'The end must be after the start.'; return }
-  const seriesDatesChanged = originalSeriesStart !== null && (start.getTime() !== originalSeriesStart || end.getTime() !== originalSeriesEnd || allDay !== originalSeriesAllDay)
+  const copyDatesChanged = Boolean(copyDraft && (start.getTime() !== copyDraft.start.getTime() || end.getTime() !== copyDraft.end.getTime() || allDay !== copyDraft.allDay))
+  const seriesDatesChanged = originalSeriesStart !== null && (copyDraft ? copyDatesChanged : start.getTime() !== originalSeriesStart || end.getTime() !== originalSeriesEnd || allDay !== originalSeriesAllDay)
   if (originalSeriesStart !== null && allDay !== originalSeriesAllDay && !recurrenceChanged) {
     $('#editor-error').textContent = 'Change the repetition settings when converting a series between timed and all-day.'; return
   }
@@ -897,7 +933,7 @@ form.addEventListener('submit', async event => {
   if (selectedEvent && !selectedEvent.extendedProps.etag) { $('#editor-error').textContent = 'The server did not provide an event version.'; return }
   historyBusy = true; updateHistoryButtons()
   try {
-    const doc = selectedEvent ? new ICAL.Component(ICAL.parse(selectedEvent.extendedProps.data)) : new ICAL.Component(['vcalendar', [], []])
+    const doc = copyDraft ? copyEventCalendar(copyDraft.data, copyDraft.uid) : selectedEvent ? new ICAL.Component(ICAL.parse(selectedEvent.extendedProps.data)) : new ICAL.Component(['vcalendar', [], []])
     if (pendingScope) {
       const changes = {}
       for (const name of ['summary', 'location', 'description']) {
@@ -917,20 +953,22 @@ form.addEventListener('submit', async event => {
       doc.addPropertyWithValue('version', '2.0'); doc.addPropertyWithValue('prodid', '-//Standalone Calendar//EN')
       item = new ICAL.Component('vevent'); doc.addSubcomponent(item)
       item.addPropertyWithValue('uid', newId()); item.addPropertyWithValue('dtstamp', ICAL.Time.fromJSDate(new Date(), true))
-    } else {
+    } else if (!copyDraft) {
       const sequence = item.getFirstPropertyValue('sequence')
       item.updatePropertyWithValue('sequence', Number.isInteger(sequence) && sequence >= 0 ? sequence + 1 : 1)
       item.updatePropertyWithValue('dtstamp', ICAL.Time.fromJSDate(new Date(), true))
     }
     item.updatePropertyWithValue('last-modified', ICAL.Time.fromJSDate(new Date(), true))
-    for (const name of ['summary', 'location', 'description']) item.updatePropertyWithValue(name, form.elements[name].value)
+    for (const name of ['summary', 'location', 'description']) {
+      if (!copyDraft || form.elements[name].value !== copyDraft.fields[name]) item.updatePropertyWithValue(name, form.elements[name].value)
+    }
     if (eventColorChanged) {
       for (const [name, value] of Object.entries(oneCalendarColorChanges(form.elements.colorEnabled.checked ? form.elements.eventColor.value : null))) {
         if (value) item.updatePropertyWithValue(name, value)
         else item.removeAllProperties(name)
       }
     }
-    if (originalSeriesStart === null || seriesDatesChanged) {
+    if (copyDraft ? copyDatesChanged : originalSeriesStart === null || seriesDatesChanged) {
       item.removeAllProperties('duration')
       const floating = seriesFloating || (!selectedEvent && form.elements.repeatEnabled.checked)
       item.removeAllProperties('dtstart'); item.removeAllProperties('dtend')

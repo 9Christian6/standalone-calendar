@@ -192,3 +192,11 @@ aside .primary { border-radius: 22px; text-align: center; font-weight: 600; }
 
 .color-sync { margin-top: 16px; }
 .color-sync p { margin-bottom: 0; }
+
+#event-menu { width: min(360px, 95vw); padding: 20px; }
+.event-menu-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.event-menu-heading h2 { font-size: 1.15rem; margin: 0; }
+.event-menu-heading button { background: transparent; padding: 6px; }
+#event-menu-name { color: var(--theme-muted); overflow-wrap: anywhere; }
+.event-menu-actions { display: grid; gap: 6px; }
+.event-menu-actions button { text-align: left; }
