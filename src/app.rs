@@ -4,7 +4,7 @@ use axum::body::{Body, HttpBody};
 use axum::extract::{DefaultBodyLimit, Request};
 use axum::middleware::Next;
 use axum::response::{Redirect, Response};
-use axum::routing::{any, options};
+use axum::routing::{any, options, post};
 use axum_extra::TypedHeader;
 use headers::{HeaderMapExt, UserAgent};
 use http::header::{CACHE_CONTROL, CONNECTION};
@@ -15,7 +15,7 @@ use rustical_dav_push::DavPushStore;
 use rustical_frontend::nextcloud_login::nextcloud_login_router;
 use rustical_frontend::{FrontendConfig, frontend_router};
 use rustical_oidc::OidcConfig;
-use rustical_store::auth::AuthenticationProvider;
+use rustical_store::auth::{AuthenticationProvider, middleware::AuthenticationLayer};
 use rustical_store::{
     AddressbookStore, CalendarStore, CombinedCalendarStore, PrefixedCalendarStore,
 };
@@ -61,6 +61,11 @@ pub fn make_app<
     let mut router = Router::new()
         // endpoint to be used by healthcheck to see if rustical is online
         .route("/ping", axum::routing::get(async || "Pong!"))
+        .route(
+            "/api/desktop-timer",
+            post(crate::desktop_timer::start_timer)
+                .layer(AuthenticationLayer::new(auth_provider.clone())),
+        )
         .nest_service(
             "/calendar",
             tower_http::services::ServeDir::new(concat!(env!("CARGO_MANIFEST_DIR"), "/web/dist"))

@@ -776,6 +776,27 @@ function isEditorBackdrop(event) {
 let editorBackdropPressed = false
 editor.addEventListener('pointerdown', event => { editorBackdropPressed = isEditorBackdrop(event) })
 editor.addEventListener('pointercancel', () => { editorBackdropPressed = false })
+$('#event-menu-timer').addEventListener('click', async event => {
+  eventOptions.open = false
+  const selected = selectedEvent
+  if (!selected?.start) return
+  if (selected.start.getTime() <= Date.now()) {
+    $('#editor-error').textContent = 'The event must start in the future to start a timer.'
+    return
+  }
+  const button = event.currentTarget
+  button.disabled = true
+  try {
+    await request('/api/desktop-timer', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ start: selected.start.toISOString(), message: selected.title })
+    })
+    $('#editor-error').textContent = ''
+    status.textContent = `Timer started for ${selected.title}.`
+    editor.close()
+  } catch (error) { $('#editor-error').textContent = `Could not start the desktop timer. ${error.message}` }
+  finally { button.disabled = false }
+})
 editor.addEventListener('click', event => {
   if (!eventOptions.contains(event.target)) eventOptions.open = false
   if (editorBackdropPressed && isEditorBackdrop(event)) editor.close()

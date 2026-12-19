@@ -26,6 +26,7 @@ use tracing::{info, warn};
 
 pub mod app;
 mod commands;
+mod desktop_timer;
 mod tasks;
 pub use commands::*;
 pub mod config;
