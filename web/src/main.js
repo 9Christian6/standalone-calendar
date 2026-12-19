@@ -764,8 +764,18 @@ $('#event-menu-copy').addEventListener('click', () => {
   pendingScope = null
   openEditor(event, undefined, null, false, true)
 })
+function isEditorBackdrop(event) {
+  if (event.target !== editor) return false
+  const bounds = editor.getBoundingClientRect()
+  return event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom
+}
+let editorBackdropPressed = false
+editor.addEventListener('pointerdown', event => { editorBackdropPressed = isEditorBackdrop(event) })
+editor.addEventListener('pointercancel', () => { editorBackdropPressed = false })
 editor.addEventListener('click', event => {
   if (!eventOptions.contains(event.target)) eventOptions.open = false
+  if (editorBackdropPressed && isEditorBackdrop(event)) editor.close()
+  editorBackdropPressed = false
 })
 
 let pendingScope = null
