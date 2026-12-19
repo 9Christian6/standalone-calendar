@@ -710,6 +710,7 @@ $('#clock-apply').addEventListener('click', () => {
 })
 
 let eventColorChanged = false
+let eventColorCleared = false
 let recurrenceChanged = false
 let originalSeriesStart = null
 let originalSeriesEnd = null
@@ -740,11 +741,12 @@ for (const name of ['repeatEnabled', 'recurrence', 'repeatInterval', 'repeatEnd'
   form.elements[name].addEventListener('change', () => { recurrenceChanged = true; updateRecurrenceControls() })
 }
 
-form.elements.colorEnabled.addEventListener('change', () => {
+form.elements.eventColor.addEventListener('input', () => { eventColorChanged = true; eventColorCleared = false })
+$('#reset-event-color').addEventListener('click', () => {
+  form.elements.eventColor.value = preferences.themeColors[preferences.theme] || themeDefaults[preferences.theme]
   eventColorChanged = true
-  form.elements.eventColor.disabled = !form.elements.colorEnabled.checked
+  eventColorCleared = true
 })
-form.elements.eventColor.addEventListener('input', () => { eventColorChanged = true })
 
 function updateAllDayControls() {
   const allDay = form.elements.allDay.checked
@@ -840,11 +842,11 @@ function openEditor(event, date = new Date(), selectedEnd = null, selectedAllDay
   if (!event?.extendedProps.recurring) pendingScope = null
   form.reset(); $('#editor-error').textContent = ''
   eventColorChanged = false
+  eventColorCleared = false
   recurrenceChanged = false
   originalSeriesStart = null; originalSeriesEnd = null
   seriesHasExceptions = false; seriesTimezoneRestricted = false; seriesFloating = false; originalSeriesAllDay = false
   form.elements.eventColor.value = preferences.themeColors[preferences.theme] || themeDefaults[preferences.theme]
-  form.elements.eventColor.disabled = true
   $('#editor-title').textContent = event ? 'Edit event' : 'New event'
   $('#delete-event').hidden = !event
   eventOptions.open = false
@@ -893,8 +895,6 @@ function openEditor(event, date = new Date(), selectedEnd = null, selectedAllDay
     const component = new ICAL.Component(ICAL.parse(event.extendedProps.data)).getFirstSubcomponent('vevent')
     const source = pendingScope ? event.extendedProps : null
     const color = source ? source.eventColor : componentColor(component)
-    form.elements.colorEnabled.checked = Boolean(color)
-    form.elements.eventColor.disabled = !color
     form.elements.eventColor.value = normalizeEventColor(color) || form.elements.eventColor.value
     form.elements.summary.value = source ? event.title : component.getFirstPropertyValue('summary') || ''
     form.elements.location.value = source ? source.location : component.getFirstPropertyValue('location') || ''
@@ -944,7 +944,7 @@ form.addEventListener('submit', async event => {
         const original = name === 'summary' ? selectedEvent.title : selectedEvent.extendedProps[name]
         if (form.elements[name].value !== original) changes[name] = form.elements[name].value
       }
-      if (eventColorChanged) Object.assign(changes, oneCalendarColorChanges(form.elements.colorEnabled.checked ? form.elements.eventColor.value : null))
+      if (eventColorChanged) Object.assign(changes, oneCalendarColorChanges(eventColorCleared ? null : form.elements.eventColor.value))
       applyScopedRecurrence(doc, { ...pendingScope, occurrenceId: selectedEvent.extendedProps.occurrenceId, originalStart: selectedEvent.start, originalEnd: selectedEvent.end, start, end, allDay, changes })
       const data = doc.toString()
       const response = await request(selectedEvent.extendedProps.href, { method: 'PUT', headers: { 'Content-Type': 'text/calendar; charset=utf-8', 'If-Match': selectedEvent.extendedProps.etag }, body: data })
@@ -967,7 +967,7 @@ form.addEventListener('submit', async event => {
       if (!copyDraft || form.elements[name].value !== copyDraft.fields[name]) item.updatePropertyWithValue(name, form.elements[name].value)
     }
     if (eventColorChanged) {
-      for (const [name, value] of Object.entries(oneCalendarColorChanges(form.elements.colorEnabled.checked ? form.elements.eventColor.value : null))) {
+      for (const [name, value] of Object.entries(oneCalendarColorChanges(eventColorCleared ? null : form.elements.eventColor.value))) {
         if (value) item.updatePropertyWithValue(name, value)
         else item.removeAllProperties(name)
       }
