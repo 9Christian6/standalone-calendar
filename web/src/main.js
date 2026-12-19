@@ -4,6 +4,7 @@ import dayGridPlugin from '@fullcalendar/daygrid'
 import timeGridPlugin from '@fullcalendar/timegrid'
 import interactionPlugin from '@fullcalendar/interaction'
 import ICAL from 'ical.js'
+import { parseCalendar } from './ical-calendar.js'
 import './style.css'
 import { adjustedEndForStart, adjustedAllDayEnd, addCalendarDays } from './event-duration.js'
 import { simpleRecurrence } from './recurrence.js'
@@ -218,7 +219,7 @@ async function getEvents(range, search = false) {
       const href = elements(item, dav, 'href')[0]?.textContent
       const etag = elements(item, dav, 'getetag')[0]?.textContent
       try {
-        const component = new ICAL.Component(ICAL.parse(data))
+        const component = parseCalendar(data)
         const subevents = component.getAllSubcomponents('vevent')
         const masterComponent = subevents.find(event => !event.hasProperty('recurrence-id'))
         if (!masterComponent) continue
@@ -349,15 +350,16 @@ async function saveEventDates(info) {
   try {
     const event = info.event
     if (!event.extendedProps.etag) throw new Error('The server did not provide an event version')
-    const doc = new ICAL.Component(ICAL.parse(event.extendedProps.data))
+    const doc = parseCalendar(event.extendedProps.data)
     const item = doc.getFirstSubcomponent('vevent')
     const sequence = item.getFirstPropertyValue('sequence')
     item.updatePropertyWithValue('sequence', Number.isInteger(sequence) && sequence >= 0 ? sequence + 1 : 1)
     item.updatePropertyWithValue('dtstamp', ICAL.Time.fromJSDate(new Date(), true))
     item.updatePropertyWithValue('last-modified', ICAL.Time.fromJSDate(new Date(), true))
     item.removeAllProperties('duration')
-    item.updatePropertyWithValue('dtstart', ICAL.Time.fromJSDate(event.start, true))
-    item.updatePropertyWithValue('dtend', ICAL.Time.fromJSDate(event.end, true))
+    // Updating the value keeps its existing parameters, including any old TZID.
+    item.updatePropertyWithValue('dtstart', ICAL.Time.fromJSDate(event.start, true)).removeParameter('tzid')
+    item.updatePropertyWithValue('dtend', ICAL.Time.fromJSDate(event.end, true)).removeParameter('tzid')
     const data = doc.toString()
     const response = await request(event.extendedProps.href, { method: 'PUT', headers: { 'Content-Type': 'text/calendar; charset=utf-8', 'If-Match': event.extendedProps.etag }, body: data })
     status.textContent = await recordEventChange(event.extendedProps.href, event.extendedProps.data, data, response.headers.get('ETag'))
@@ -516,7 +518,7 @@ $('#sync-existing-colors').addEventListener('click', async event => {
     for (const event of events) {
       const { href, etag, data } = event.extendedProps
       try {
-        const doc = new ICAL.Component(ICAL.parse(data))
+        const doc = parseCalendar(data)
         let changed = false
         for (const item of doc.getAllSubcomponents('vevent')) {
           if (item.hasProperty('x-onecal-categoryid')) continue
@@ -824,7 +826,7 @@ async function saveRecurringDrag(info, scope) {
   try {
     const event = info.event
     if (!event.extendedProps.etag) throw new Error('The server did not provide an event version')
-    const doc = new ICAL.Component(ICAL.parse(event.extendedProps.data))
+    const doc = parseCalendar(event.extendedProps.data)
     applyScopedRecurrence(doc, { ...scope, occurrenceId: event.extendedProps.occurrenceId, originalStart: info.oldEvent.start, originalEnd: info.oldEvent.end, start: event.start, end: event.end, allDay: event.allDay, changes: {} })
     const data = doc.toString()
     const response = await request(event.extendedProps.href, { method: 'PUT', headers: { 'Content-Type': 'text/calendar; charset=utf-8', 'If-Match': event.extendedProps.etag }, body: data })
@@ -857,7 +859,7 @@ function openEditor(event, date = new Date(), selectedEnd = null, selectedAllDay
   form.elements.allDay.checked = allDay
   let end = event?.end || selectedEnd || (allDay ? addCalendarDays(start, 1) : new Date(start.getTime() + 3600000))
   if (event?.extendedProps.recurring && !pendingScope) {
-    const doc = new ICAL.Component(ICAL.parse(event.extendedProps.data))
+    const doc = parseCalendar(event.extendedProps.data)
     const master = doc.getAllSubcomponents('vevent').find(item => !item.hasProperty('recurrence-id'))
     const series = new ICAL.Event(master)
     start = series.startDate.toJSDate(); end = series.endDate.toJSDate()
@@ -892,7 +894,7 @@ function openEditor(event, date = new Date(), selectedEnd = null, selectedAllDay
   updateAllDayControls()
   for (const name of ['startDate', 'startTime', 'endDate', 'endTime']) form.elements[name].setCustomValidity('')
   if (event) {
-    const component = new ICAL.Component(ICAL.parse(event.extendedProps.data)).getFirstSubcomponent('vevent')
+    const component = parseCalendar(event.extendedProps.data).getFirstSubcomponent('vevent')
     const source = pendingScope ? event.extendedProps : null
     const color = source ? source.eventColor : componentColor(component)
     form.elements.eventColor.value = normalizeEventColor(color) || form.elements.eventColor.value
@@ -937,7 +939,7 @@ form.addEventListener('submit', async event => {
   if (selectedEvent && !selectedEvent.extendedProps.etag) { $('#editor-error').textContent = 'The server did not provide an event version.'; return }
   historyBusy = true; updateHistoryButtons()
   try {
-    const doc = copyDraft ? copyEventCalendar(copyDraft.data, copyDraft.uid) : selectedEvent ? new ICAL.Component(ICAL.parse(selectedEvent.extendedProps.data)) : new ICAL.Component(['vcalendar', [], []])
+    const doc = copyDraft ? copyEventCalendar(copyDraft.data, copyDraft.uid) : selectedEvent ? parseCalendar(selectedEvent.extendedProps.data) : new ICAL.Component(['vcalendar', [], []])
     if (pendingScope) {
       const changes = {}
       for (const name of ['summary', 'location', 'description']) {
