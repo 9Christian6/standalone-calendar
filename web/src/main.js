@@ -265,7 +265,7 @@ const calendar = new Calendar($('#calendar'), {
   },
   headerToolbar: { left: 'prev,next today', center: 'title', right: 'dayGridMonth,timeGridWeek,timeGridDay' },
   events: (range, success, failure) => getEvents(range).then(success).catch(error => { status.textContent = error.message; failure(error) }),
-  eventClick: info => openEventMenu(info.event)
+  eventClick: info => { if (info.event.extendedProps.recurring) chooseRecurrenceScope(info.event); else openEditor(info.event) }
 })
 calendar.render()
 monthPreview = new Calendar($('#month-preview'), {
@@ -754,27 +754,18 @@ function updateAllDayControls() {
 }
 form.elements.allDay.addEventListener('change', updateAllDayControls)
 
-let menuEvent = null
 let copyDraft = null
-const eventMenu = $('#event-menu')
-function openEventMenu(event) {
-  menuEvent = event
-  $('#event-menu-name').textContent = event.title
-  $('#event-menu-copy').textContent = event.extendedProps.recurring ? '⧉ Copy event series' : '⧉ Copy event'
-  eventMenu.showModal()
-}
-$('#event-menu-close').addEventListener('click', () => eventMenu.close())
-$('#event-menu-edit').addEventListener('click', () => {
-  const event = menuEvent
-  eventMenu.close()
-  if (event.extendedProps.recurring) chooseRecurrenceScope(event)
-  else openEditor(event)
-})
+const eventOptions = $('#event-options')
 $('#event-menu-copy').addEventListener('click', () => {
-  const event = menuEvent
-  eventMenu.close()
+  const event = selectedEvent
+  if (!event) return
+  eventOptions.open = false
+  editor.close()
   pendingScope = null
   openEditor(event, undefined, null, false, true)
+})
+editor.addEventListener('click', event => {
+  if (!eventOptions.contains(event.target)) eventOptions.open = false
 })
 
 let pendingScope = null
@@ -846,6 +837,9 @@ function openEditor(event, date = new Date(), selectedEnd = null, selectedAllDay
   form.elements.eventColor.disabled = true
   $('#editor-title').textContent = event ? 'Edit event' : 'New event'
   $('#delete-event').hidden = !event
+  eventOptions.open = false
+  eventOptions.hidden = !event || copying
+  $('#event-menu-copy').textContent = event?.extendedProps.recurring ? '⧉ Copy event series' : '⧉ Copy event'
   let start = event?.start || date
   const allDay = event ? event.allDay : selectedAllDay
   form.elements.allDay.checked = allDay

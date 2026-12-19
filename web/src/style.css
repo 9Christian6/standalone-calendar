@@ -193,10 +193,12 @@ aside .primary { border-radius: 22px; text-align: center; font-weight: 600; }
 .color-sync { margin-top: 16px; }
 .color-sync p { margin-bottom: 0; }
 
-#event-menu { width: min(360px, 95vw); padding: 20px; }
-.event-menu-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.event-menu-heading h2 { font-size: 1.15rem; margin: 0; }
-.event-menu-heading button { background: transparent; padding: 6px; }
-#event-menu-name { color: var(--theme-muted); overflow-wrap: anywhere; }
-.event-menu-actions { display: grid; gap: 6px; }
-.event-menu-actions button { text-align: left; }
+.editor-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.editor-heading h2 { margin: 0 0 8px; }
+.event-options { position: relative; }
+.event-options[hidden] { display: none; }
+.event-options summary { cursor: pointer; list-style: none; border-radius: 6px; padding: 6px 10px; font-size: 1.15rem; }
+.event-options summary::-webkit-details-marker { display: none; }
+.event-options summary:hover { background: var(--theme-button); }
+.event-options-menu { position: absolute; z-index: 3; right: 0; min-width: 180px; padding: 5px; background: var(--theme-surface); border: 1px solid var(--theme-border); border-radius: 8px; box-shadow: 0 4px 16px #0003; }
+.event-options-menu button { width: 100%; text-align: left; background: transparent; white-space: nowrap; }
