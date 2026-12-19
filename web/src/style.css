@@ -202,3 +202,5 @@ aside .primary { border-radius: 22px; text-align: center; font-weight: 600; }
 .event-options summary:hover { background: var(--theme-button); }
 .event-options-menu { position: absolute; z-index: 3; right: 0; min-width: 180px; padding: 5px; background: var(--theme-surface); border: 1px solid var(--theme-border); border-radius: 8px; box-shadow: 0 4px 16px #0003; }
 .event-options-menu button { width: 100%; text-align: left; background: transparent; white-space: nowrap; }
+
+.event-options-menu #delete-event { color: var(--theme-error); }
