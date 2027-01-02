@@ -76,7 +76,7 @@ tower-sessions = "0.15"
 futures-core = "0.3"
 hex = { version = "0.4", features = ["serde"] }
 mime_guess = "2.0"
-itertools = "0.15"
+itertools = "0.16"
 log = "0.4"
 derive_more = { version = "2.1", features = [
   "from",
